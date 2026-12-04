@@ -97,7 +97,7 @@ def main():
     gen, events = pick_attack(a.scenario)
     ip = next((e["source_ip"] for e in events if e.get("source_ip")), "?")
     print(f"\n{BOLD}🎯 Live attack: {a.scenario.replace('_', ' ')}{X}  — attacker at {ip}, {len(events)} steps\n"
-          f"{D}   Keep the website open on the Dashboard or Alerts page to watch it react.{X}\n")
+          f"{D}   Keep the website open on the Dashboard or Activity & logs page to watch it react.{X}\n")
     seen_incident: dict = {}
     seen_blocks: set = set()
     incident = None

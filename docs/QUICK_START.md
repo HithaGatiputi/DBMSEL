@@ -38,7 +38,7 @@ Open **http://127.0.0.1:8765** and sign in (password `Rvce@2026`):
 * `admin.iyer`: Admin (inject attacks, manage users/devices/rules, integrity check)
 * `analyst.rao`, `analyst.menon`, `analyst.das`: Analysts
 
-Tabs: **Overview** (KPIs, inject attack, ML results) · **Incidents** (timeline, risk breakdown, actions, report) · **Alerts** · **Events** · **Ask AI** · **SQL Reports** (15 named queries + CSV) · **Raw Logs** (MongoDB search) · **Audit** · **Admin** · **Design** (your diagrams) · **How to use**.
+Tabs: **Overview** (KPIs, inject attack, ML results) · **Incidents** (timeline, risk breakdown, actions, report) · **Activity & logs** (alerts, events, MongoDB search) · **Ask AI** · **SQL Reports** (named queries + CSV) · **Audit** · **Admin** · **How to use**.
 
 Interactive API documentation: **http://127.0.0.1:8765/docs**.
 

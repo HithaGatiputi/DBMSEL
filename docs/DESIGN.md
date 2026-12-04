@@ -46,7 +46,7 @@ Hardware: 8 GB RAM, multi-core CPU, 20 GB disk. Software: PostgreSQL 16, MongoDB
 
 ## 4. ER diagram → relational schema
 
-Diagrams: `docs/diagrams/er_diagram.jpg` and `docs/diagrams/relational_schema.jpg` (also in the app's **Design** tab).
+Diagrams: `docs/diagrams/er_diagram.jpg` and `docs/diagrams/relational_schema.jpg`.
 
 | ER construct | Relation(s) | Mapping rule |
 |---|---|---|
@@ -117,7 +117,7 @@ Diagrams: `docs/diagrams/dfd_level0.jpg`, `dfd_level1.jpg`, `dfd_level2.jpg`.
 | DFD element | Implementation |
 |---|---|
 | External entity: Security Log Sources | `app/generator.py` (simulator), `app/automation.py` (live stream), `POST /api/simulate` |
-| External entity: Security Analyst | Analyst login; Incidents, Alerts, Events, Ask AI, Reports tabs |
+| External entity: Security Analyst | Analyst login; Incidents, Activity & logs, Ask AI, Reports tabs |
 | External entity: System Administrator | Admin login; Admin tab (users, devices, rules, automation, change history) |
 | 1.0 Ingest & Normalize | `app/ingest.py`: features → ML score → MongoDB → `security_events` + sub-type, one transaction; trigger owner lookup |
 | 2.1 Retrieve Event Time Windows | `fn_event_window()`; sliding-window features in `app/features.py` |

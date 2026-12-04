@@ -165,8 +165,16 @@ def live(u: dict = Depends(current_user)):
                               (SELECT COALESCE(MAX(incident_id), 0) FROM incidents) AS last_incident,
                               (SELECT COALESCE(MAX(block_id), 0) FROM blocked_entities) AS last_block,
                               (SELECT COUNT(*) FROM security_events WHERE blocked) AS blocked_attempts,
+                              (SELECT json_agg(r.incident_id ORDER BY r.alert_id DESC) FROM
+                                 (SELECT a.alert_id, ie.incident_id FROM system_alerts a
+                                    LEFT JOIN incident_events ie USING (event_id)
+                                   ORDER BY a.alert_id DESC LIMIT 50) r) AS alert_incidents,
+                              (SELECT json_agg(r.incident_id ORDER BY r.event_id DESC) FROM
+                                 (SELECT e.event_id, ie.incident_id FROM security_events e
+                                    LEFT JOIN incident_events ie USING (event_id)
+                                   WHERE e.blocked ORDER BY e.event_id DESC LIMIT 50) r) AS blocked_incidents,
                               (SELECT row_to_json(x) FROM (SELECT incident_id, title, severity_level, risk_score
-                                 FROM incidents ORDER BY updated_at DESC LIMIT 1) x) AS latest_incident,
+                                 FROM incidents ORDER BY incident_id DESC LIMIT 1) x) AS latest_incident,
                               (SELECT row_to_json(b) FROM (SELECT entity_type, entity, incident_id FROM v_blocks
                                  ORDER BY block_id DESC LIMIT 1) b) AS latest_block"""))
 
@@ -183,9 +191,12 @@ def events(category: str | None = None, min_risk: float = Query(0, ge=0, le=100)
            alerted: bool | None = None, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
            u: dict = Depends(current_user)):
     return j(db.query(
-        """SELECT event_id, event_timestamp, event_category, severity, risk_score, anomaly_score, username, hostname,
-                  host(source_ip) AS source_ip, incident_id, alerted, raw_log_ref
-             FROM v_events_enriched
+        """SELECT v.event_id, event_timestamp, event_category, severity, risk_score, anomaly_score, username, hostname,
+                  host(source_ip) AS source_ip, incident_id, alerted, raw_log_ref, event_source, blocked,
+                  al.alert_type, al.rule_matched
+             FROM v_events_enriched v
+             LEFT JOIN LATERAL (SELECT alert_type, rule_matched FROM system_alerts a
+                                 WHERE a.event_id = v.event_id ORDER BY a.alert_id DESC LIMIT 1) al ON TRUE
             WHERE (%s::text IS NULL OR event_category=%s) AND risk_score >= %s
               AND (%s::text IS NULL OR username=%s) AND (%s::bool IS NULL OR alerted=%s)
             ORDER BY event_timestamp DESC LIMIT %s OFFSET %s""",

@@ -149,3 +149,171 @@ td{font-size:13.5px}
 .nowrap { white-space: nowrap; }
 #el .tablewrap { max-height: 60vh; overflow: auto; }
 .pill { display: inline-block; white-space: nowrap; }
+
+/* =====================================================================
+   Warm cream + deep green theme (colours and box style only;
+   layout and features unchanged)
+   ===================================================================== */
+:root{
+--bg:#e7e4dd;--card:#f1efea;--card2:#e9e6df;--line:#dcd8cf;--frame:#8b887f;
+--tx:#1c1f1d;--mut:#77756d;--acc:#2f6b5a;--acc2:#2f6b5a;--sage:#a9c3b6;
+--Low:#4f9a73;--Medium:#a58f4a;--High:#c98a52;--Critical:#b9575a;
+--shadow:0 1px 0 rgba(255,255,255,.8) inset,0 10px 28px rgba(60,55,40,.07);
+--serif:"Inter Tight",Inter,system-ui,-apple-system,sans-serif}
+body,.login{background:radial-gradient(circle at 12% 0,#d9dfd0 0,rgba(217,223,208,0) 38%),radial-gradient(circle at 100% 100%,#efe6d6 0,rgba(239,230,214,0) 40%),#e7e4dd;background-attachment:fixed}
+body{font-family:"Inter Tight",Inter,system-ui,-apple-system,sans-serif}
+/* cards: soft cream, thin border, very light shadow */
+.card,.modalCard{background:var(--card);border:1px solid rgba(255,255,255,.7);outline:1px solid var(--line);outline-offset:-1px;border-radius:22px;box-shadow:var(--shadow);padding:20px 22px}
+.side{background:rgba(241,239,234,.7);border-right:1px solid var(--line);border-radius:0}
+header.top{background:rgba(231,228,221,.88);border-bottom:1px solid var(--line)}
+#toast,#live{background:var(--card);border:1px solid var(--line);box-shadow:0 10px 30px rgba(60,55,40,.14)}
+.card h3{color:var(--frame);letter-spacing:.12em;font-weight:600}
+h2,#ptitle,.kpi .v,.brand,.brand.big{font-family:var(--serif);letter-spacing:-.02em}
+#ptitle{font-weight:600}.kpi .v{font-weight:700;font-size:34px}
+/* number cards: plain, with a small green/neutral dot */
+.g4>.kpi{position:relative}
+.g4>.kpi::after{content:"";position:absolute;top:18px;right:18px;width:10px;height:10px;border-radius:50%;background:#c9c5ba}
+.g4>.kpi:nth-child(4n+1)::after{background:var(--acc)}
+.g4>.kpi:nth-child(4n+2)::after{background:var(--Critical)}
+/* sidebar + navigation */
+.side .logo{color:var(--acc)}
+#nav .grp{color:#9a978d}
+#nav button{border-radius:14px;opacity:.85}
+#nav button:hover{background:rgba(255,255,255,.55)}
+#nav button.on{background:var(--acc);color:#fff;box-shadow:0 6px 16px rgba(47,107,90,.25);opacity:1;font-weight:600}
+.sidefoot{border-top-color:var(--line)}
+/* buttons, inputs, pills */
+button.btn{background:var(--acc);color:#fff;border-radius:14px;padding:10px 18px}
+button.btn:hover{filter:brightness(1.08)}
+button.btn.sec,.sub button{background:#ebe9e4;color:var(--tx);border:1px solid var(--line);border-radius:14px;box-shadow:none}
+button.btn.sec:hover,.sub button:hover{border-color:#bdb9ae;background:#f3f1ec}
+.sub button{border-radius:999px}
+.sub button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+input,select,textarea{background:#f6f4f0;border:1px solid var(--line);border-radius:14px}
+select{border-radius:999px;padding:8px 14px}
+input:focus,select:focus,textarea:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(47,107,90,.14)}
+.pill{background:#f6f4f0;border:1px solid var(--line)}
+.chain span{background:#f6f4f0;border-color:var(--line);border-radius:999px}
+code,pre{background:#e9e6df}
+/* severity labels: soft tint, dark text */
+.sev{border-radius:999px;padding:3px 11px}
+.sev.Critical{background:#efcfcf;color:#7d2427}.sev.High{background:#f1dcc4;color:#7a4513}
+.sev.Medium{background:#ece3bf;color:#6b5a14}.sev.Low{background:#cfe5d8;color:#1d5a3e}
+.pill.blk{background:#f5dddd;border-color:#e3b3b4;color:#7d2427}.pill.ok-pill{background:#dcecdf;border-color:#b5d4c0;color:#1d5a3e}
+.src-simulator{background:#efe9d3;border-color:#d8cc9f;color:#6b5a14}.src-ctu13{background:#dde9e3;border-color:#b5d0c3;color:#1d5a3e}
+/* charts and tables */
+.bar .b{background:#e3e0d8;border-radius:999px}.bar .b i{border-radius:999px;background:linear-gradient(90deg,#2f6b5a,#6fa28f)}
+th{color:#8b887f}tr.click:hover{background:rgba(255,255,255,.5)}
+.tl{border-left-color:var(--line)}
+a,.back{color:var(--acc)}
+.actionsrow{border-color:var(--line)}
+.back{color:var(--acc)}
+/* login */
+.loginCard{border:1px solid rgba(255,255,255,.7);outline:1px solid var(--line);outline-offset:-1px;border-radius:26px}
+.loginCard .brand.big{font-family:var(--serif)}
+.loginCard>p.mut:first-of-type{font-style:normal}
+/* pop-ups */
+.modal{background:rgba(40,40,30,.3)}
+#live{border-left-width:5px;border-left-color:var(--acc);border-radius:14px}
+#live.bad{border-left-color:var(--Critical)}#live.warn{border-left-color:var(--Medium)}#live.ok{border-left-color:var(--Low)}
+#toast{border-radius:14px}
+
+/* =====================================================================
+   Layout: navigation across the top instead of a left sidebar.
+   (CSS only: same HTML, same pages, same features)
+   ===================================================================== */
+#app{flex-direction:column;min-height:100vh}
+.side{width:100%;height:auto;position:sticky;top:0;z-index:10;flex-direction:row;align-items:center;gap:22px;
+  padding:10px 32px;overflow:visible;border-right:0;border-bottom:1px solid var(--line);
+  background:rgba(241,239,234,.88);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.side .brand{margin:0;font-size:18px;line-height:1.1;white-space:nowrap}
+.side .brand br{display:none}
+#nav{flex-direction:row;flex-wrap:wrap;align-items:center;gap:4px;flex:1}
+#nav .grp{font-size:0;width:1px;height:20px;margin:0 8px;padding:0;background:var(--line);overflow:hidden}
+#nav .grp:first-child{display:none}
+#nav button{padding:8px 15px;font-size:14px;white-space:nowrap;border-radius:999px}
+#nav button.on{box-shadow:0 4px 12px rgba(47,107,90,.25)}
+.sidefoot{border-top:0;margin:0;padding:0 0 0 18px;border-left:1px solid var(--line);font-size:11px;line-height:1.35;color:var(--mut);white-space:nowrap}
+.maincol{width:100%}
+/* page title row and content share one centred column */
+header.top{position:static;max-width:1760px;width:100%;margin:0 auto;padding:26px 32px 6px;background:transparent;
+  border-bottom:0;-webkit-backdrop-filter:none;backdrop-filter:none}
+#ptitle{font-size:28px}
+main{max-width:1760px;margin:0 auto;padding:18px 32px 56px}
+/* even spacing between blocks on every page */
+main>section>.card,main>section>.grid,main>section>.row,main>section>.sub{margin-bottom:18px}
+main>section>br{display:none}
+.grid{gap:18px}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tablewrap{border-radius:12px}
+/* narrower screens */
+@media (max-width:1100px){
+  .side{flex-wrap:wrap;gap:10px;padding:10px 18px}
+  #nav{order:3;flex-basis:100%}
+  .sidefoot{display:none}
+  header.top,main{padding-left:18px;padding-right:18px}
+  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g2{grid-template-columns:1fr}
+}
+@media (max-width:860px){
+  .side{padding:10px 14px}
+  #nav{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
+  #nav .grp{display:block}
+  header.top{padding:16px 14px 4px;flex-wrap:wrap}
+  main{padding:14px}
+}
+@media (max-width:520px){.g4{grid-template-columns:1fr}}
+/* line the top bar up with the content column on wide screens */
+@media (min-width:1101px){.side{padding-left:max(32px,calc((100% - 1760px)/2 + 32px));padding-right:max(32px,calc((100% - 1760px)/2 + 32px))}}
+/* wide tables scroll inside their own box instead of widening the page */
+.grid>*,.card,main>section>*{min-width:0}
+#tab-reports .tablewrap{max-width:100%;overflow-x:auto}
+@media (min-width:1101px) and (max-width:1300px){.sidefoot{display:none}#nav{flex-wrap:nowrap}}
+
+/* Faint security-themed artwork behind the pages (network, globe, shield, circuits) */
+body,.login{background-image:url("/static/bg.svg"),radial-gradient(circle at 12% 0,#d9dfd0 0,rgba(217,223,208,0) 38%),radial-gradient(circle at 100% 100%,#efe6d6 0,rgba(239,230,214,0) 40%);background-size:cover,auto,auto;background-position:center,0 0,0 0;background-repeat:no-repeat;background-color:#e7e4dd;background-attachment:fixed}
+.card,.modalCard{background:rgba(241,239,234,.84);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+.loginCard{background:rgba(241,239,234,.92)}
+
+/* Login page: centred glass card over a faint molecule/hexagon drawing */
+.login{flex-direction:column;background-image:url("/static/login_bg.svg"),radial-gradient(circle at 50% 45%,#ece9e0 0,#e4e1d6 70%);background-size:cover,auto;background-position:center;background-attachment:fixed;background-color:#e7e4dd}
+.loginCard{max-width:420px;padding:34px 36px;gap:14px;border-radius:18px;background:rgba(244,242,237,.78);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 18px 50px rgba(60,55,40,.14)}
+.loginCard .brand.big{font-size:27px;font-weight:600;letter-spacing:-.02em;margin:0}
+.loginCard>p.mut:first-of-type{margin:-4px 0 8px;font-size:15px}
+.loginCard .sr{font-size:0;gap:0}
+.loginCard input{padding:14px 16px;font-size:15px;border-radius:10px;background:rgba(248,247,243,.95)}
+.loginCard input:focus{border-color:var(--acc);box-shadow:0 0 0 2px rgba(47,107,90,.18)}
+.loginCard button.btn.wide{background:#1f5c47;border-radius:10px;padding:14px;font-size:16px;margin-top:6px}
+.loginCard .demo{font-size:11.5px;text-align:center;margin-top:6px}
+.loginFoot{position:fixed;bottom:18px;left:0;right:0;text-align:center;font-size:13px;color:var(--mut)}
+.loginTag{position:fixed;top:20px;left:24px;font:12px ui-monospace,Menlo,monospace;color:var(--mut);background:rgba(244,242,237,.8);border:1px solid var(--line);padding:6px 12px;border-radius:999px}
+.demoFill{position:fixed;top:20px;right:24px;font-size:13px;background:rgba(244,242,237,.9);color:var(--tx);border:1px solid var(--line);padding:7px 14px;border-radius:999px;cursor:pointer}
+.demoFill:hover{border-color:var(--acc)}
+.loginCard .pw{position:relative}.loginCard .pw input{padding-right:44px}
+.loginCard .eye{position:absolute;right:10px;bottom:9px;font-size:16px;background:none;border:0;cursor:pointer;opacity:.55;color:var(--tx)}
+.loginRow{display:flex;justify-content:flex-end;margin:-6px 0 0;font-size:13px}
+.loginCard input{border-radius:12px}
+.loginCard{border-radius:20px}
+/* login effects */
+#loginCanvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.login>*:not(canvas){position:relative;z-index:1}
+.loginTag,.demoFill{position:fixed;z-index:2}
+.loginTag{display:flex;align-items:center;gap:8px;padding:5px 6px 5px 12px}
+.loginTag button{font-size:11.5px;color:var(--acc);background:rgba(47,107,90,.1);border:0;border-radius:999px;padding:3px 10px;cursor:pointer}
+.loginTag button:hover{background:var(--acc);color:#fff}
+.loginCard{position:relative}
+.loginCard .rt{position:absolute;width:12px;height:12px;border:0 solid rgba(34,84,68,.32);pointer-events:none;transition:all .3s}
+.rt.tl{top:10px;left:10px;border-top-width:1.5px;border-left-width:1.5px;border-top-left-radius:5px}
+.rt.tr{top:10px;right:10px;border-top-width:1.5px;border-right-width:1.5px;border-top-right-radius:5px}
+.rt.bl{bottom:10px;left:10px;border-bottom-width:1.5px;border-left-width:1.5px;border-bottom-left-radius:5px}
+.rt.br{bottom:10px;right:10px;border-bottom-width:1.5px;border-right-width:1.5px;border-bottom-right-radius:5px}
+.loginCard.focused .rt{border-color:#225444;width:15px;height:15px}
+.loginCard.focused .rt.tl{top:6px;left:6px}.loginCard.focused .rt.tr{top:6px;right:6px}.loginCard.focused .rt.bl{bottom:6px;left:6px}.loginCard.focused .rt.br{bottom:6px;right:6px}
+.strength{margin:-4px 0 0}
+.sRow{display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut);margin-bottom:5px}.sRow span:last-child{font-family:ui-monospace,Menlo,monospace}
+#entBar{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#entBar i{height:5px;border-radius:99px;background:rgba(34,84,68,.15);transition:background .3s}
+#entBar i.on{background:#3f7a66}#entBar i.l1{background:#b5443a}#entBar i.l2{background:#8ea89a}#entBar i.l4{background:#225444}
+.loginCard{background:rgba(250,249,245,.8)}
+.login>.loginTag,.login>.demoFill,.login>.loginFoot{position:fixed}

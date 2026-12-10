@@ -4,21 +4,27 @@
 <title>Incident Investigation Console</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="/static/style.css?v=29">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="/static/style.css?v=44">
 </head><body>
 
 <div id="login" class="login" hidden>
+  <canvas id="loginCanvas" aria-hidden="true"></canvas>
+  <button type="button" id="demoFill" class="demoFill">&#128273; Demo fill: admin.iyer</button>
   <form id="loginForm" class="card loginCard" novalidate>
-    <div class="brand big"><span class="logo">&#9919;</span> Cyber Incident Investigation</div>
-    <p class="mut">Sign in as a Security Analyst or System Administrator.</p>
-    <label>Username<input id="lu" autocomplete="username" required minlength="3" maxlength="50" placeholder="analyst.rao"></label>
-    <label>Password<input id="lp" type="password" autocomplete="current-password" required maxlength="128"></label>
+    <i class="rt tl"></i><i class="rt tr"></i><i class="rt bl"></i><i class="rt br"></i>
+    <div class="brand big"><span class="logo">&#9670;</span> Incident Investigation</div>
+    <p class="mut">Sign in as a Security Analyst or System Administrator</p>
+    <label class="sr">Username<input id="lu" autocomplete="username" required minlength="3" maxlength="50" placeholder="Analyst ID or username"></label>
+    <label class="sr pw">Password<input id="lp" type="password" autocomplete="current-password" required maxlength="128" placeholder="Password"><button type="button" id="pwEye" class="eye" aria-label="Show password">&#128065;</button></label>
+    <div class="strength"><div class="sRow"><span>Password strength</span><span id="entText">0 bits</span></div><div id="entBar"><i></i><i></i><i></i><i></i></div></div>
+    <div class="loginRow"><a href="#" id="forgot">Forgot?</a></div>
     <div id="lerr" class="err"></div>
     <button class="btn wide" type="submit">Sign in</button>
-    <p class="mut small">Demo accounts: <code>analyst.rao</code>, <code>analyst.menon</code>, <code>analyst.das</code> (Analyst) ·
+    <p class="mut small demo">Demo accounts: <code>analyst.rao</code>, <code>analyst.menon</code>, <code>analyst.das</code> (Analyst) ·
       <code>admin.iyer</code>, <code>admin.singh</code> (Admin). Password: <code>Rvce@2026</code></p>
   </form>
+  <div class="loginFoot">PostgreSQL &bull; MongoDB &bull; AI: ollama, local</div>
 </div>
 
 <div id="app" hidden>
@@ -60,5 +66,6 @@
 <div id="modal" class="modal" hidden><div class="card modalCard"><span class="close" id="mclose">&times;</span><div id="mbody"></div></div></div>
 <div id="toast" role="status"></div>
 <div id="live" role="alert" hidden></div>
-<script src="/static/app.js?v=29"></script>
+<script src="/static/login_fx.js?v=44" defer></script>
+<script src="/static/app.js?v=44"></script>
 </body></html>

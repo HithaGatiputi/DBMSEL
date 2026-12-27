@@ -86,7 +86,10 @@ def ingest_events(events: list[dict], use_history: bool = False) -> list[int]:
                 fb.observe(h)
     X = [fb.vector(e) for e in events]
     import numpy as np
-    behaviour = ml.load().score(np.array(X))
+    X_arr = np.array(X)
+    det = ml.load()
+    behaviour = det.score(X_arr)
+    explanations = det.explain_top(X_arr, k=3)
     flow = flow_scores(events)
     # Fusion rule:
     #  * non-network events          -> behaviour model (user/session sequences)
@@ -97,8 +100,9 @@ def ingest_events(events: list[dict], use_history: bool = False) -> list[int]:
     has_user = np.array([e.get("user_id") is not None for e in events])
     scores = np.where(np.isnan(flow), behaviour,
                       np.where(has_user, np.maximum(behaviour, np.nan_to_num(flow)), np.nan_to_num(flow)))
-    for e, b, f in zip(events, behaviour, flow):
-        e["raw"]["ml"] = {"behaviour_score": float(b), "flow_score": None if np.isnan(f) else float(f)}
+    for e, b, f, exp in zip(events, behaviour, flow, explanations):
+        e["raw"]["ml"] = {"behaviour_score": float(b), "flow_score": None if np.isnan(f) else float(f),
+                          "top_features": exp}
 
     rs = store()
     docs = [{**e["raw"], "user_id": e["user_id"], "device_id": e["device_id"], "source_ip": e["source_ip"],
@@ -110,11 +114,11 @@ def ingest_events(events: list[dict], use_history: bool = False) -> list[int]:
     with db.conn() as c, c.cursor() as cur:
         cur.executemany(
             "INSERT INTO security_events (device_id,user_id,event_timestamp,event_category,source_ip,"
-            "anomaly_score,raw_log_ref,raw_log_sha256,event_source) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-            "RETURNING event_id",
+            "anomaly_score,raw_log_ref,raw_log_sha256,event_source,ml_explanation) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb) RETURNING event_id",
             [(e["device_id"], e["user_id"], e["ts"], e["category"], e["source_ip"], float(s), r, h,
-              e.get("event_source", "sensor"))
-             for e, s, r, h in zip(events, scores, refs, hashes)], returning=True)
+              e.get("event_source", "sensor"), json.dumps(exp))
+             for e, s, r, h, exp in zip(events, scores, refs, hashes, explanations)], returning=True)
         while True:
             ids.append(cur.fetchone()["event_id"])
             if not cur.nextset():

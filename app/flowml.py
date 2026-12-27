@@ -172,6 +172,7 @@ def train() -> dict:
 
 
 _det: FlowDetector | None = None
+_load_failed = False
 
 
 def available() -> bool:
@@ -179,9 +180,13 @@ def available() -> bool:
 
 
 def load() -> FlowDetector | None:
-    global _det
-    if _det is None and MODEL_FILE.exists():
-        _det = joblib.load(MODEL_FILE)
+    global _det, _load_failed
+    if _det is None and not _load_failed and MODEL_FILE.exists():
+        try:
+            _det = joblib.load(MODEL_FILE)
+        except Exception as e:
+            _load_failed = True
+            print(f"[flowml] warning: could not load {MODEL_FILE.name} ({e}); falling back to behaviour model")
     return _det
 
 

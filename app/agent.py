@@ -183,15 +183,69 @@ def _summarise(question, cols, rows) -> str:
     return f"{len(rows)} row(s) returned. Top result: {first}."
 
 
-def ask(question: str) -> dict:
+def suggest_chart(cols: list[str], rows: list[dict]) -> dict | None:
+    """Detect whether result rows can be auto-plotted as a bar or line chart."""
+    if not cols or not rows or len(rows) < 2 or len(rows) > 60:
+        return None
+    time_hints = ("date", "day", "time", "month", "hour", "week", "created_at", "timestamp")
+    id_hints = ("_id", "id", "step_sequence", "audit_id", "block_id", "rule_id")
+    label_col, value_col, is_time = None, None, False
+    for c in cols:
+        cl = c.lower()
+        sample = [r.get(c) for r in rows[:15] if r.get(c) is not None]
+        if not sample:
+            continue
+        is_num = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in sample)
+        if not is_num:
+            if label_col is None:
+                label_col = c
+                is_time = any(h in cl for h in time_hints)
+        else:
+            if value_col is None and not any(cl == h or cl.endswith(h) for h in id_hints):
+                value_col = c
+    if not label_col or not value_col:
+        return None
+    return {"type": "line" if is_time else "bar", "label_col": label_col, "value_col": value_col,
+            "title": f"{value_col} by {label_col}"}
+
+
+def _followup_offline(question: str, history: list[dict] | None) -> str | None:
+    """Simple deterministic follow-up refinement when running without an LLM."""
+    if not history:
+        return None
+    prev_sql = next((h.get("sql") for h in reversed(history) if h.get("sql")), None)
+    if not prev_sql:
+        return None
+    s = question.lower().strip()
+    m_lim = re.search(r"\btop\s+(\d+)\b|\blimit\s+(\d+)\b", s)
+    if m_lim:
+        n = min(int(m_lim.group(1) or m_lim.group(2)), 100)
+        if re.search(r"\bLIMIT\s+\d+", prev_sql, flags=re.I):
+            return re.sub(r"\bLIMIT\s+\d+", f"LIMIT {n}", prev_sql, flags=re.I)
+        return f"{prev_sql} LIMIT {n}"
+    if any(w in s for w in ("only critical", "filter critical", "just critical")):
+        if "WHERE " in prev_sql.upper():
+            return re.sub(r"\bWHERE\b", "WHERE severity_level = 'Critical' AND", prev_sql, count=1, flags=re.I)
+    return None
+
+
+def ask(question: str, history: list[dict] | None = None) -> dict:
     out = {"question": question, "mode": "llm: " + llm.describe() if llm.available() else "offline-intent", "sql": None,
-           "validated": False, "columns": [], "rows": [], "answer": "", "error": None}
+           "validated": False, "columns": [], "rows": [], "answer": "", "chart": None, "error": None}
     sql, err = None, None
+    ctx = ""
+    if history:
+        recent = [h for h in history[-3:] if h.get("question")]
+        if recent:
+            ctx = "Previous conversation:\n" + "\n".join(
+                f"Q: {h.get('question')}\nSQL: {h.get('sql') or '(none)'}" for h in recent
+            ) + "\n\nFollow-up question: "
     if question.strip().lower() in EXAMPLE_QUESTIONS and offline_sql(question):
         out["mode"] = "verified example query"
     elif llm.available():
         for attempt in range(2):
-            prompt = question if not err else f"{question}\n\nYour previous SQL failed: {err}\nPrevious SQL: {sql}\nFix it."
+            base = ctx + question if ctx else question
+            prompt = base if not err else f"{base}\n\nYour previous SQL failed: {err}\nPrevious SQL: {sql}\nFix it."
             raw = llm.complete(SYSTEM, prompt, 500)
             if not raw:
                 break
@@ -202,14 +256,15 @@ def ask(question: str) -> dict:
                 continue
             try:
                 cols, rows = sqlguard.run_readonly(sql)
-                out.update(sql=v.sql, validated=True, columns=cols, rows=_jsonable(rows))
+                jrows = _jsonable(rows)
+                out.update(sql=v.sql, validated=True, columns=cols, rows=jrows, chart=suggest_chart(cols, jrows))
                 out["answer"] = _summarise(question, cols, rows)
                 return out
             except Exception as e:     # runtime SQL error -> retry with feedback
                 err = str(e).splitlines()[0]
         out["mode"] = "built-in query (AI could not answer this exactly; closest match shown)" if llm.available() \
             else "offline-intent"
-    sql = offline_sql(question)
+    sql = _followup_offline(question, history) or offline_sql(question)
     if sql is None:
         out["error"] = "I could not map that question to a query. Try: " + "; ".join(SUGGESTIONS[:4])
         return out
@@ -224,6 +279,7 @@ def ask(question: str) -> dict:
         out["error"] = str(e).splitlines()[0]
         out["sql"] = v.sql
         return out
-    out.update(sql=v.sql, validated=True, columns=cols, rows=_jsonable(rows))
+    jrows = _jsonable(rows)
+    out.update(sql=v.sql, validated=True, columns=cols, rows=jrows, chart=suggest_chart(cols, jrows))
     out["answer"] = _summarise(question, cols, rows)
     return out

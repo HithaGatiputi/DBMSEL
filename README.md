@@ -6,6 +6,8 @@ RVCE · DBMS (CD252IA). A hybrid PostgreSQL + MongoDB platform. It ingests secur
 scripts/run_all.sh      # then open http://127.0.0.1:8765  (analyst.rao / admin.iyer, password Rvce@2026)
 ```
 
+On Windows (PowerShell), see [docs/WINDOWS_SETUP.md](docs/WINDOWS_SETUP.md) or run `.\scripts\run_all.ps1`.
+
 * **How to use it:** [docs/USER_GUIDE.md](docs/USER_GUIDE.md)
 * **Design** (objectives, scope, SRS, ER→schema mapping, normalisation, DFD→code, SQL+NoSQL, security, societal relevance, limitations): [docs/DESIGN.md](docs/DESIGN.md)
 * **Diagrams:** [docs/diagrams/](docs/diagrams/)

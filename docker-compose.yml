@@ -1,0 +1,61 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_SUPER_PASSWORD:-dbmsel_super_dev}
+      POSTGRES_DB: dbmsel
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dbmsel"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mongo:
+    image: mongo:7
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: dbmsel_root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-dbmsel_mongo_root_dev}
+      MONGO_INITDB_DATABASE: dbmsel_raw
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongodata:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: dbmsel
+      PG_SUPER_PASSWORD: ${PG_SUPER_PASSWORD:-dbmsel_super_dev}
+      PG_APP_PASSWORD: ${PG_APP_PASSWORD:-dbmsel_app_dev}
+      PG_RO_PASSWORD: ${PG_RO_PASSWORD:-dbmsel_ro_dev}
+      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-dbmsel_mongo_root_dev}
+      MONGO_APP_PASSWORD: ${MONGO_APP_PASSWORD:-dbmsel_mongo_app_dev}
+      MONGO_URI: mongodb://dbmsel_root:${MONGO_ROOT_PASSWORD:-dbmsel_mongo_root_dev}@mongo:27017/dbmsel_raw?authSource=admin
+      MONGO_DB: dbmsel_raw
+      APP_SECRET: ${APP_SECRET:-dbmsel_docker_dev_secret_change_me_1234567890}
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    ports:
+      - "8765:8765"
+
+volumes:
+  pgdata:
+  mongodata:

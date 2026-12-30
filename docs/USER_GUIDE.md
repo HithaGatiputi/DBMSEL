@@ -53,10 +53,10 @@ Only Analyst and Admin accounts can sign in. Accounts an Admin creates (or reset
 6. **Containment** (as `admin.iyer`): open a Critical incident, e.g. one titled "Account takeover…" or "Reconnaissance…". Its **Response & containment** card shows what was blocked **automatically**: the attacker's IP, and the compromised account (never staff accounts; those are flagged for review). Press **🔁 Simulate the attacker returning**: every new attempt is marked **⛔ BLOCKED** on the timeline, raises an alert, and is added to the same incident. Lifting a block needs an Admin and a reason, and both blocking and lifting appear in the audit trail.
 7. **Security self-test** (as `admin.iyer`): **Admin → 🛡 Security self-test → Run**. The system is attacked 13 ways (brute force, forged token, SQL injection through AI, evidence tampering, privilege abuse, raw-log editing, returning attacker) and shows each one blocked, with the database's own error message. Nothing is changed.
 8. **Report:** press **Download report** for a Markdown incident report (summary, timeline, entities, findings, risk breakdown, MITRE context, actions, audit trail).
-7. **Alerts / Events:** alerts raised by the trigger, grouped by detection rule. Events can be filtered by category, risk and alert flag; click a row to see its raw log.
+7. **Activity & logs:** switch between **Suspicious only** and **All activity**, filter by type and severity, and see why each alert was raised. Click a row to see its raw log.
 8. **Ask AI:** try "Which users had the most failed logins?", "Transfers larger than 100 MB" and "Analyst workload". The generated SQL is shown and validated. Then try "drop table users": it is blocked.
 9. **SQL Reports:** 15 named queries showing DBMS concepts. Each shows its SQL and live result and can be downloaded as CSV.
-10. **Raw Logs:** search MongoDB full-text, e.g. `polkit`, `Emotet`, `Mirai`, `backup`.
+10. **Original logs** (bottom of Activity & logs): search MongoDB full-text, e.g. `polkit`, `Emotet`, `Mirai`, `backup`.
 11. **Audit:** every incident change with who, when, old value and new value. These rows cannot be changed or deleted.
 12. **Admin** (sign in as `admin.iyer`):
     * *Users:* create a user (try an invalid email or a weak password to see validation), deactivate or reactivate, reset a password.
@@ -65,7 +65,6 @@ Only Analyst and Admin accounts can sign in. Accounts an Admin creates (or reset
     * *Automation:* run the **evidence integrity check**, and turn the live stream on. New events and occasional attacks arrive every 10 seconds, and correlation runs on a schedule.
     * *Change history:* every admin change, written by triggers.
 13. **Real botnet data:** on **Overview**, the flow-model card shows the real-data results. In **SQL Reports**, open *Real botnet replay (CTU-13): alerts per host* to see which replayed machines raised alerts. In **Incidents**, look for titles ending in `[ctu…]`.
-14. **Design** tab: objectives, normalisation summary, SQL + NoSQL integration, societal relevance, and the ER, relational and DFD diagrams. Click a diagram to enlarge it.
 
 ## 3b. Live attack demo (best for presentations)
 

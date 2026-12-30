@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import json
+from zoneinfo import ZoneInfo
 
-from . import db, llm, rag
+from . import config, db, llm, rag
 
 MITRE = {"failed_login": ("Credential Access", "T1110"), "successful_login": ("Initial Access", "T1078"),
          "new_device_access": ("Persistence", "T1078"), "port_scan": ("Discovery", "T1046"),
@@ -106,14 +107,21 @@ def detect_patterns(tl: list[dict]) -> list[dict]:
     return out
 
 
+def local(t):
+    """A database time in organisation time (IST), whatever the session time zone is."""
+    return t.astimezone(ZoneInfo(config.ORG_TIMEZONE))
+
+
 def _template_narrative(inc: dict, ent: dict, patterns: list[dict], tl: list[dict]) -> str:
     if not tl:
         return f"Incident #{inc['incident_id']} has no linked events yet; attach evidence to start the analysis."
     users = ", ".join(u["username"] for u in ent["users"]) or "no named user"
     devs = ", ".join(d["hostname"] for d in ent["devices"])
     first, last = tl[0], tl[-1]
+    start, end = local(first["event_timestamp"]), local(last["event_timestamp"])
+    until = f"{end:%H:%M}" if start.date() == end.date() else f"{end:%Y-%m-%d %H:%M}"
     lines = [f"Incident #{inc['incident_id']} ({inc['severity_level']}, risk {inc['risk_score']}/100) spans "
-             f"{len(tl)} correlated events from {first['event_timestamp']:%Y-%m-%d %H:%M} to {last['event_timestamp']:%H:%M} UTC, "
+             f"{len(tl)} correlated events from {start:%Y-%m-%d %H:%M} to {until} {config.ORG_TZ_LABEL}, "
              f"involving {users} on {devs}."]
     if patterns:
         lines.append("Findings: " + "; ".join(p["summary"] for p in patterns) + ".")

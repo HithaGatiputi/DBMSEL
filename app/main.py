@@ -141,14 +141,14 @@ def stats(u: dict = Depends(current_user)):
     return j({
         "events": db.one("SELECT COUNT(*) AS n FROM security_events")["n"],
         "alerts": db.one("SELECT COUNT(*) AS n FROM system_alerts")["n"],
-        "incidents": db.one("SELECT COUNT(*) AS n FROM incidents")["n"],
+        "incidents": db.one("SELECT COUNT(*) AS n FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id)")["n"],
         "active_blocks": db.one("SELECT COUNT(*) AS n FROM blocked_entities WHERE active")["n"],
         "blocked_attempts": db.one("SELECT COUNT(*) AS n FROM security_events WHERE blocked")["n"],
-        "open_incidents": db.one("SELECT COUNT(*) AS n FROM incidents WHERE status IN ('New','Investigating','Contained')")["n"],
-        "my_open": db.one("SELECT COUNT(*) AS n FROM incidents WHERE status IN ('Investigating','Contained') "
+        "open_incidents": db.one("SELECT COUNT(*) AS n FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id) AND status IN ('New','Investigating','Contained')")["n"],
+        "my_open": db.one("SELECT COUNT(*) AS n FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id) AND status IN ('Investigating','Contained') "
                           "AND fn_current_analyst(incident_id)=%s", (u["user_id"],))["n"],
-        "by_severity": db.query("SELECT severity_level AS k, COUNT(*) AS n FROM incidents GROUP BY 1"),
-        "by_status": db.query("SELECT status AS k, COUNT(*) AS n FROM incidents GROUP BY 1 ORDER BY 2 DESC"),
+        "by_severity": db.query("SELECT severity_level AS k, COUNT(*) AS n FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id) GROUP BY 1"),
+        "by_status": db.query("SELECT status AS k, COUNT(*) AS n FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id) GROUP BY 1 ORDER BY 2 DESC"),
         "by_category": db.query("SELECT event_category AS k, COUNT(*) AS n FROM security_events GROUP BY 1 ORDER BY 2 DESC"),
         "events_per_day": db.query(
             "SELECT date_trunc('day', event_timestamp)::date AS d, COUNT(*) AS n, "
@@ -165,8 +165,16 @@ def live(u: dict = Depends(current_user)):
                               (SELECT COALESCE(MAX(incident_id), 0) FROM incidents) AS last_incident,
                               (SELECT COALESCE(MAX(block_id), 0) FROM blocked_entities) AS last_block,
                               (SELECT COUNT(*) FROM security_events WHERE blocked) AS blocked_attempts,
+                              (SELECT json_agg(r.incident_id ORDER BY r.alert_id DESC) FROM
+                                 (SELECT a.alert_id, ie.incident_id FROM system_alerts a
+                                    LEFT JOIN incident_events ie USING (event_id)
+                                   ORDER BY a.alert_id DESC LIMIT 50) r) AS alert_incidents,
+                              (SELECT json_agg(r.incident_id ORDER BY r.event_id DESC) FROM
+                                 (SELECT e.event_id, ie.incident_id FROM security_events e
+                                    LEFT JOIN incident_events ie USING (event_id)
+                                   WHERE e.blocked ORDER BY e.event_id DESC LIMIT 50) r) AS blocked_incidents,
                               (SELECT row_to_json(x) FROM (SELECT incident_id, title, severity_level, risk_score
-                                 FROM incidents ORDER BY updated_at DESC LIMIT 1) x) AS latest_incident,
+                                 FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id) ORDER BY incident_id DESC LIMIT 1) x) AS latest_incident,
                               (SELECT row_to_json(b) FROM (SELECT entity_type, entity, incident_id FROM v_blocks
                                  ORDER BY block_id DESC LIMIT 1) b) AS latest_block"""))
 
@@ -183,9 +191,13 @@ def events(category: str | None = None, min_risk: float = Query(0, ge=0, le=100)
            alerted: bool | None = None, limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
            u: dict = Depends(current_user)):
     return j(db.query(
-        """SELECT event_id, event_timestamp, event_category, severity, risk_score, anomaly_score, username, hostname,
-                  host(source_ip) AS source_ip, incident_id, alerted, raw_log_ref
-             FROM v_events_enriched
+        """SELECT v.event_id, event_timestamp, event_category, severity, risk_score, anomaly_score, username, hostname,
+                  host(source_ip) AS source_ip, incident_id, alerted, raw_log_ref, event_source, blocked,
+                  al.alert_type, al.rule_matched,
+                  (SELECT e.ml_explanation FROM security_events e WHERE e.event_id = v.event_id) AS ml_explanation
+             FROM v_events_enriched v
+             LEFT JOIN LATERAL (SELECT alert_type, rule_matched FROM system_alerts a
+                                 WHERE a.event_id = v.event_id ORDER BY a.alert_id DESC LIMIT 1) al ON TRUE
             WHERE (%s::text IS NULL OR event_category=%s) AND risk_score >= %s
               AND (%s::text IS NULL OR username=%s) AND (%s::bool IS NULL OR alerted=%s)
             ORDER BY event_timestamp DESC LIMIT %s OFFSET %s""",
@@ -232,6 +244,7 @@ def incidents(status: str | None = None, severity: str | None = None, mine: bool
         """SELECT * FROM v_incident_summary
             WHERE (%s::text IS NULL OR status=%s) AND (%s::text IS NULL OR severity_level=%s)
               AND (NOT %s OR analyst = %s)
+              AND EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = v_incident_summary.incident_id)
             ORDER BY risk_score DESC, incident_id DESC LIMIT %s""",
         (status, status, severity, severity, mine, u["username"], limit)))
 

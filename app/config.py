@@ -63,3 +63,4 @@ DATA_DIR = ROOT / "data"
 
 MAX_QUERY_ROWS = 500
 ORG_TIMEZONE = "Asia/Kolkata"     # must match fn_org_timezone() in db/02_functions.sql
+ORG_TZ_LABEL = "IST"

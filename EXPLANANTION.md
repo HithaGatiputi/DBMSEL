@@ -1,6 +1,6 @@
 # Cybersecurity Incident Management & Investigation System — Complete Explanation
 
-**RVCE · DBMS (CD252IA)**  
+**RVCE · DBMS (CD252IA)**
 A hybrid **PostgreSQL 16 + MongoDB 7** (with automatic PostgreSQL JSONB fallback) platform that ingests security telemetry, scores it with database rules and two ML models (including explainable SHAP feature contributions), raises alerts via triggers, correlates alerts into multi-stage incidents inside PostgreSQL, auto-contains critical threats, enforces accountable analyst workflows through transactions and append-only audit trails, and lets investigators query the database in plain English through a validated, read-only SQL path.
 
 ---

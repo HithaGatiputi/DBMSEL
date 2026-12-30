@@ -317,3 +317,17 @@ body,.login{background-image:url("/static/bg.svg"),radial-gradient(circle at 12%
 #entBar i.on{background:#3f7a66}#entBar i.l1{background:#b5443a}#entBar i.l2{background:#8ea89a}#entBar i.l4{background:#225444}
 .loginCard{background:rgba(250,249,245,.8)}
 .login>.loginTag,.login>.demoFill,.login>.loginFoot{position:fixed}
+
+/* Keep the severity chart and its totals together at every width. */
+.dashboard-activity { display: flex; flex-direction: column; }
+.dashboard-activity-bars {
+  display: grid;
+  flex: 1;
+  grid-auto-rows: minmax(min-content, 1fr);
+  align-items: center;
+}
+.dashboard-totals.g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.dashboard-totals .kpi { padding: 14px 16px; }
+@media (max-width: 380px) {
+  .dashboard-totals.g4 { grid-template-columns: 1fr; }
+}

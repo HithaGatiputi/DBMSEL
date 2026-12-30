@@ -44,6 +44,28 @@ class Detector:
         iso_n, p = self.components(X)
         return np.round(0.35 * iso_n + 0.65 * p, 3)
 
+    def explain_top(self, X: np.ndarray, k: int = 3) -> list[list[dict]]:
+        """Return top-k contributing features per event using XGBoost SHAP
+        contributions (pred_contribs=True), falling back to weighted values."""
+        if len(X) == 0:
+            return []
+        try:
+            import xgboost as _xgb
+            contribs = self.xgb.get_booster().predict(_xgb.DMatrix(X), pred_contribs=True)[:, :-1]
+        except Exception:
+            w = np.asarray(self.xgb.feature_importances_, dtype=float)
+            contribs = X * w
+        out: list[list[dict]] = []
+        for i in range(len(X)):
+            row_c = contribs[i]
+            order = np.argsort(-np.abs(row_c))[:k]
+            out.append([
+                {"feature": FEATURE_NAMES[j], "value": round(float(X[i, j]), 3),
+                 "contribution": round(float(row_c[j]), 4)}
+                for j in order
+            ])
+        return out
+
 
 def train(seed: int = 1001, days: int = 14, n_attacks: int = 30) -> dict:
     """Train on a simulated dataset (different seed from the demo data)."""

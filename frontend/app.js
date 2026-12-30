@@ -77,6 +77,9 @@ function bindRows(sel, rows, fn) { $$(sel + " tr.click").forEach(tr => tr.onclic
 function showLogin() { $("#app").hidden = true; $("#login").hidden = false; $("#lu").focus(); }
 function logout() { TOKEN = null; ME = null; store.set("token", null); showLogin(); }
 $("#logout").onclick = logout;
+$("#demoFill").onclick = () => { $("#lu").value = "admin.iyer"; $("#lp").value = "Rvce@2026"; };
+$("#pwEye").onclick = () => { const i = $("#lp"); i.type = i.type === "password" ? "text" : "password"; };
+$("#forgot").onclick = e => { e.preventDefault(); toast("Ask an Admin to reset your password (Admin > Users)."); };
 $("#loginForm").onsubmit = async e => {
   e.preventDefault();
   const u = $("#lu").value.trim(), p = $("#lp").value;
@@ -147,15 +150,17 @@ async function overview() {
       { h: "Risk", f: r => `<b>${r.risk_score}</b>` }, { h: "Status", f: r => pill(r.status) },
       { h: "Analyst", f: r => esc(r.analyst || "unassigned") }], open.slice(0, 6), true)
       : `<p class="mut">Nothing open. 🎉</p>`}</div><br>
-  <div class="grid g2">
-    <div class="card"><h3>Incidents by severity</h3>${bars(["Critical", "High", "Medium", "Low"].map(k => ({ k, n: (s.by_severity.find(x => x.k === k) || { n: 0 }).n })))}</div>
-    <div class="card"><h3>What kind of activity was recorded</h3>${bars(s.by_category.map(x => ({ k: x.k.replace(/_/g, " "), n: x.n })))}</div>
-  </div><br>
-  <div class="grid g4">
-    ${kpi(s.events.toLocaleString(), "Events recorded", "All activity records stored")}
-    ${kpi(s.alerts, "Alerts raised", "Events the rules or ML flagged as suspicious")}
-    ${kpi(s.incidents, "Incidents in total", "All cases, including closed ones")}
-    ${kpi(s.active_blocks, "Active blocks", "Attacker IPs and accounts currently blocked")}
+  <div class="grid g2 dashboard-charts">
+    <div class="grid dashboard-summary">
+      <div class="card"><h3>Incidents by severity</h3>${bars(["Critical", "High", "Medium", "Low"].map(k => ({ k, n: (s.by_severity.find(x => x.k === k) || { n: 0 }).n })))}</div>
+      <div class="grid g4 dashboard-totals">
+        ${kpi(s.events.toLocaleString(), "Events recorded", "All activity records stored")}
+        ${kpi(s.alerts, "Alerts raised", "Events the rules or ML flagged as suspicious")}
+        ${kpi(s.incidents, "Incidents in total", "All cases, including closed ones")}
+        ${kpi(s.active_blocks, "Active blocks", "Attacker IPs and accounts currently blocked")}
+      </div>
+    </div>
+    <div class="card dashboard-activity"><h3>What kind of activity was recorded</h3><div class="dashboard-activity-bars">${bars(s.by_category.map(x => ({ k: x.k.replace(/_/g, " "), n: x.n })))}</div></div>
   </div><br>
   ${ME.role === "Admin" ? `<div class="card"><h3>Demo tools (Admin)</h3>
     <p class="mut">Launch a simulated attack to see the system detect it, connect the steps into one incident and contain it. Simulated data is always labelled “simulated”.</p>
@@ -231,11 +236,13 @@ async function incidentDetail(id) {
       ${canTake ? `<button class="btn" id="asg">Assign to me</button>` : ""}
       ${isAdmin && !closed ? `<select id="asgTo" aria-label="Assign to">${STAFF.map(s => `<option value="${s.user_id}">${esc(s.username)}</option>`).join("")}</select><button class="btn sec" id="asgOther">Assign</button>` : ""}
       ${allowed.length && canAct ? `<select id="ns" aria-label="New status">${allowed.map(s => `<option>${s}</option>`).join("")}</select><input id="nsNote" placeholder="reason" maxlength="1000"><button class="btn sec" id="sts">Change status</button>` : ""}
-      <button class="btn sec" id="rep">Download report</button>
+      <button class="btn sec" id="rep">Download report (.md)</button>
+      <button class="btn sec" id="repHtml">🖨 Print / PDF Report</button>
     </div>
     ${!canAct ? `<p class="mut small">${i.analyst ? `Owned by ${esc(i.analyst)}: only the owner or an Admin can change status, add actions or attach evidence.` : "Assign this incident to yourself to work on it."}</p>` : ""}
     <p><b>Analysis</b> ${pill(d.explanation_source)} ${d.ai_available && d.explanation_source === "rule-based" ? `<button class="btn sec sm" id="aiexp">✨ AI explanation</button>` : ""}<br><span id="expl">${md(d.explanation)}</span></p>
     <div class="chain">${d.kill_chain.map(k => `<span>${esc(k.tactic)} (${esc(k.technique)})</span>`).join("")}</div></div><br>
+  <div class="card" id="apCard"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Attack-Path Graph <span class="pill">WITH RECURSIVE</span></h3><button class="btn sec sm" id="apSqlBtn" hidden>Show SQL</button></div><p class="mut small" style="margin:.25rem 0 .5rem">Drag nodes to rearrange, hover to trace connected hops, click a node to inspect.</p><div id="apGraph"><p class="mut small">Computing recursive attack path…</p></div><pre id="apSql" hidden></pre><div id="apInfo" class="mut small" style="margin-top:6px"></div></div><br>
   <div class="grid g2">
     <div class="card"><h3>Event timeline (${d.timeline.length})</h3><div class="tl">${d.timeline.map(t => `<div class="st" style="--c:${SEV_COL[t.severity]}"><b>${t.step_sequence}. ${esc(t.event_category)}</b> ${sev(t.severity)} ${t.blocked ? '<span class="pill blk">⛔ BLOCKED</span>' : ""} <span class="mut small" title="Risk: how dangerous this step is (0–100). Anomaly: how unusual the ML model found it (0–1).">risk ${t.risk_score} · anomaly ${t.anomaly_score}</span><br>
       <span class="mut small">${fmt(t.event_timestamp)} · ${esc(t.username || "—")} @ ${esc(t.hostname)} · src ${esc(t.source_ip || "—")}</span><br><span class="mut small">${esc(t.detail || "")}</span><br>
@@ -266,6 +273,7 @@ async function incidentDetail(id) {
           <button class="btn sec">Attach</button><span class="ferr" id="everr"></span></form></div><br>` : ""}
       <div class="card actions"><h3>Investigation actions (${d.actions.length})</h3><div class="tl">${d.actions.map(a => `<div class="st"><b>${esc(a.action_type)}</b> <span class="mut small">${fmt(a.performed_at)} · ${esc(a.analyst)}</span><br>${esc(a.action_notes)}</div>`).join("") || '<p class="mut">No actions yet.</p>'}</div></div><br>
       <div class="card"><h3>Why this risk score? (computed in PostgreSQL)</h3>${table([{ h: "Component", k: "component" }, { h: "Rule", k: "weight" }, { h: "Points", k: "contribution" }], d.risk_breakdown)}</div><br>
+      <div class="card" id="simBox"><h3>Similar past incidents</h3><p class="mut small">Loading similar incidents…</p></div><br>
       <div class="card"><h3>Findings</h3>${d.patterns.map(p => `<p><b>${esc(p.pattern)}</b> ${pill(p.mitre)}<br>${esc(p.summary)} <span class="mut small">(events ${p.events.slice(0, 6).join(", ")}${p.events.length > 6 ? "…" : ""})</span></p>`).join("") || "<span class=mut>None</span>"}</div><br>
       <div class="card"><h3>Framework context (RAG)</h3>${d.context.map(c => `<p><b>${esc(c.source)} ${esc(c.ref)} – ${esc(c.title)}</b><br><span class="mut small">${esc(c.text)}</span></p>`).join("")}</div><br>
       <div class="card"><h3>Audit trail (trigger-written, append-only)</h3>${table([{ h: "When", f: r => fmt(r.changed_at) }, { h: "Field", k: "field_changed" }, { h: "Change", f: r => `${esc(r.old_value ?? "")} → ${esc(r.new_value ?? "")}` }, { h: "By", f: r => esc(r.analyst || r.actor) }], d.audit.filter(a => a.field_changed !== "evidence_added"))}</div>
@@ -289,6 +297,22 @@ async function incidentDetail(id) {
     const r = await api(`/incidents/${id}/report?format=md`, { raw: true }); const b = await r.blob();
     const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `incident-${id}.md`; a.click(); URL.revokeObjectURL(a.href);
   });
+  $("#repHtml").onclick = () => safe(async () => {
+    const r = await api(`/incidents/${id}/report?format=html`, { raw: true }); const html = await r.text();
+    const w = window.open("", "_blank");
+    if (!w) return toast("Allow popups to view the printable report", true);
+    w.document.open(); w.document.write(html); w.document.close();
+  });
+  api(`/incidents/${id}/similar`).then(sims => {
+    const box = $("#simBox"); if (!box) return;
+    box.innerHTML = `<h3>Similar past incidents</h3>` + (sims.length
+      ? sims.map(s => `<p><b><a href="#" class="simgo" data-i="${s.incident_id}">#${s.incident_id} ${esc(s.title)}</a></b> ${sev(s.severity_level)} ${pill(s.status)} <span class="pill">${s.similarity}% match</span><br><span class="mut small">Shared: ${esc((s.shared_categories || []).join(", ") || "title/entity")}${s.resolution_note ? " · Note: " + esc(s.resolution_note) : ""}</span></p>`).join("")
+      : `<p class="mut small">No similar past incidents found yet.</p>`);
+    $$(".simgo", box).forEach(a => a.onclick = ev => { ev.preventDefault(); safe(() => incidentDetail(+a.dataset.i)); });
+  }).catch(() => {});
+  api(`/incidents/${id}/attack-path`).then(ap => renderAttackPath(ap)).catch(() => {
+    const g = $("#apGraph"); if (g) g.innerHTML = `<p class="mut small">Attack-path graph unavailable (ensure <code>db/09_attack_path.sql</code> is applied and server restarted).</p>`;
+  });
   $$(".lift", el).forEach(b => b.onclick = () => unblockBox(b.dataset.b, b.dataset.n, reload));
   if ($("#ret")) $("#ret").onclick = () => { $("#ret").disabled = true; $("#ret").textContent = "Attacker is trying again…";
     safe(async () => { const r = await api(`/incidents/${id}/attacker-returns`, { body: {} });
@@ -298,7 +322,10 @@ async function incidentDetail(id) {
     if (t === "ip" && !/^(\d{1,3}\.){3}\d{1,3}$/.test(v)) return $("#berr").textContent = "Enter a valid IPv4 address.";
     if (t === "user" && !/^[a-z][a-z0-9._-]{2,49}$/.test(v)) return $("#berr").textContent = "Enter a username like first.last.";
     if (why.length < 5) return $("#berr").textContent = "A reason (at least 5 characters) is required.";
-    safe(async () => { await api(`/incidents/${id}/block`, { body: { entity_type: t, value: v, reason: why } }); toast("Blocked"); reload(); }); };
+    safe(async () => { const res = await api(`/incidents/${id}/block`, { body: { entity_type: t, value: v, reason: why } });
+      if (res.status === "pending_approval") toast(`Sent for Four-Eyes approval (#${res.approval_id}): ${res.message}`);
+      else toast("Blocked");
+      reload(); }); };
   if ($("#actForm")) $("#actForm").onsubmit = e => { e.preventDefault(); const n = $("#anotes").value.trim(); $("#aerr").textContent = "";
     if (n.length < 3) return $("#aerr").textContent = "Notes must be at least 3 characters.";
     safe(async () => { await api(`/incidents/${id}/actions`, { body: { action_type: $("#atype").value, notes: n } }); toast("Action recorded"); reload(); }); };
@@ -307,6 +334,138 @@ async function incidentDetail(id) {
     safe(async () => { await api(`/incidents/${id}/evidence`, { body: { event_id: v, notes: $("#evnote").value } }); toast("Evidence attached"); reload(); }); };
   $$("a.raw", el).forEach(a => a.onclick = ev => { ev.preventDefault(); safe(() => showRaw(a.dataset.e)); });
   $$("a.win", el).forEach(a => a.onclick = ev => { ev.preventDefault(); safe(() => showWindow(a.dataset.e)); });
+}
+function renderAttackPath(ap) {
+  const box = $("#apGraph"), sqlEl = $("#apSql"), sqlBtn = $("#apSqlBtn"), infoEl = $("#apInfo");
+  if (!box) return;
+  if (!ap || !ap.nodes || !ap.nodes.length) {
+    box.innerHTML = `<p class="mut small">No lateral-movement hops found for this incident.</p>`;
+    return;
+  }
+  if (sqlEl && sqlBtn) {
+    sqlEl.textContent = ap.sql;
+    sqlBtn.hidden = false;
+    sqlBtn.onclick = () => { sqlEl.hidden = !sqlEl.hidden; sqlBtn.textContent = sqlEl.hidden ? "Show SQL" : "Hide SQL"; };
+  }
+  const COL = { ip: "#dc2626", user: "#2563eb", device: "#0f766e", role: "#7c3aed", file: "#b45309" };
+  const ICON = { ip: "🌐", user: "👤", device: "🖥", role: "🔑", file: "📄" };
+  const byDepth = {};
+  ap.nodes.forEach(n => { (byDepth[n.depth] = byDepth[n.depth] || []).push(n); });
+  const depths = Object.keys(byDepth).map(Number).sort((a, b) => a - b);
+  const maxRows = Math.max(...depths.map(d => byDepth[d].length), 1);
+  const colW = 250, rowH = 102, padX = 105, padY = 56;
+  const W = Math.max(820, depths.length * colW + padX);
+  const H = Math.max(280, maxRows * rowH + padY * 2);
+  const pos = {};
+  depths.forEach((d, ci) => {
+    const col = byDepth[d];
+    const startY = (H - (col.length - 1) * rowH) / 2;
+    col.forEach((n, ri) => { pos[n.id] = { x: padX + ci * colW, y: startY + ri * rowH }; });
+  });
+  // Group parallel edges sharing the same (src, dst) pair so labels never stack on one spot
+  const grouped = {};
+  ap.edges.forEach(e => {
+    const k = e.src + "->" + e.dst;
+    if (!grouped[k]) grouped[k] = { src: e.src, dst: e.dst, labels: [], risk: e.risk, depth: e.depth };
+    if (!grouped[k].labels.includes(e.label)) grouped[k].labels.push(e.label);
+    grouped[k].risk = Math.max(grouped[k].risk, e.risk);
+  });
+  const gEdges = Object.values(grouped).map(g => {
+    const full = g.labels.join(", ");
+    const short = g.labels.length === 1
+      ? g.labels[0]
+      : `${g.labels[0]} +${g.labels.length - 1} more`;
+    return { ...g, short, full };
+  });
+  const byId = Object.fromEntries(ap.nodes.map(n => [n.id, n]));
+  const legend = Object.entries(COL).map(([k, c]) => `<span style="margin-right:12px"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c};margin-right:4px"></span>${k}</span>`).join("");
+  box.innerHTML = `<div class="small mut" style="margin-bottom:6px">${legend} · <b>${ap.nodes.length}</b> nodes · <b>${ap.edges.length}</b> hops (${gEdges.length} links) · max depth <b>${ap.max_depth}</b> · <span class="mut">hover a link for all actions</span></div>
+    <svg id="apSvg" viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:520px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;user-select:none">
+      <defs><marker id="apArr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker></defs>
+      <g id="apEdges"></g><g id="apLabels"></g><g id="apNodes"></g>
+    </svg>`;
+  const svg = $("#apSvg"), gE = $("#apEdges"), gL = $("#apLabels"), gN = $("#apNodes");
+  const drawEdges = () => {
+    const placed = [];
+    const lines = [], labels = [];
+    gEdges.forEach((e, idx) => {
+      const a = pos[e.src], b = pos[e.dst];
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+      const sx = a.x + (dx / len) * 64, sy = a.y + (dy / len) * 20;
+      const tx = b.x - (dx / len) * 68, ty = b.y - (dy / len) * 22;
+      // Place label near 50% along the edge (staggered slightly by index to help separation)
+      const t = 0.42 + ((idx % 3) * 0.12);
+      let lx = sx + (tx - sx) * t, ly = sy + (ty - sy) * t;
+      const txt = e.short.length > 26 ? e.short.slice(0, 25) + "…" : e.short;
+      const lw = Math.max(54, txt.length * 5.6 + 12), lh = 16;
+      // Collision-avoidance nudge so no two edge labels overlap
+      for (let attempt = 0; attempt < 24; attempt++) {
+        const hit = placed.some(p => Math.abs(lx - p.x) < (lw + p.w) / 2 + 4 && Math.abs(ly - p.y) < (lh + p.h) / 2 + 2);
+        if (!hit) break;
+        const dir = attempt % 2 === 0 ? -1 : 1;
+        ly += dir * (lh + 4) * Math.ceil((attempt + 1) / 2);
+        ly = Math.max(12, Math.min(H - 12, ly));
+      }
+      placed.push({ x: lx, y: ly, w: lw, h: lh });
+      lines.push(`<g class="ape" data-s="${esc(e.src)}" data-d="${esc(e.dst)}" data-idx="${idx}">
+        <line x1="${sx}" y1="${sy}" x2="${tx}" y2="${ty}" stroke="#64748b" stroke-width="${e.risk >= 70 ? 2.4 : 1.5}" marker-end="url(#apArr)"/>
+        <title>${esc(e.full)}</title></g>`);
+      labels.push(`<g class="apl" data-s="${esc(e.src)}" data-d="${esc(e.dst)}" data-idx="${idx}">
+        <rect x="${(lx - lw / 2).toFixed(1)}" y="${(ly - lh / 2).toFixed(1)}" width="${lw.toFixed(1)}" height="${lh}" rx="4" fill="#ffffff" fill-opacity="0.94" stroke="#cbd5e1" stroke-width="0.8"/>
+        <text x="${lx.toFixed(1)}" y="${(ly + 3.5).toFixed(1)}" text-anchor="middle" font-size="9.5" fill="#1e293b">${esc(txt)}</text>
+        <title>${esc(e.full)}</title></g>`);
+    });
+    gE.innerHTML = lines.join("");
+    gL.innerHTML = labels.join("");
+  };
+  const drawNodes = () => {
+    gN.innerHTML = ap.nodes.map(n => {
+      const p = pos[n.id], c = COL[n.type] || "#334155";
+      const lbl = n.label.length > 18 ? n.label.slice(0, 17) + "…" : n.label;
+      return `<g class="apn" data-id="${esc(n.id)}" transform="translate(${p.x},${p.y})" style="cursor:grab">
+        <rect x="-64" y="-20" width="128" height="40" rx="8" fill="#fff" stroke="${c}" stroke-width="2"/>
+        <text x="0" y="-2" text-anchor="middle" font-size="11" font-weight="600" fill="#0f172a">${ICON[n.type] || "•"} ${esc(lbl)}</text>
+        <text x="0" y="12" text-anchor="middle" font-size="9" fill="#64748b">hop ${n.depth} · risk ${Math.round(n.risk)}</text></g>`;
+    }).join("");
+    let drag = null;
+    const toSvg = ev => { const r = svg.getBoundingClientRect(); return { x: (ev.clientX - r.left) * (W / r.width), y: (ev.clientY - r.top) * (H / r.height) }; };
+    $$(".apn", gN).forEach(el => {
+      const nid = el.dataset.id;
+      el.onmouseenter = () => {
+        const rel = new Set([nid]);
+        $$(".ape", gE).forEach(eg => {
+          const hit = eg.dataset.s === nid || eg.dataset.d === nid;
+          eg.style.opacity = hit ? "1" : "0.14";
+          if (hit) { rel.add(eg.dataset.s); rel.add(eg.dataset.d); }
+        });
+        $$(".apl", gL).forEach(lg => { lg.style.opacity = (lg.dataset.s === nid || lg.dataset.d === nid) ? "1" : "0.14"; });
+        $$(".apn", gN).forEach(ng => ng.style.opacity = rel.has(ng.dataset.id) ? "1" : "0.28");
+      };
+      el.onmouseleave = () => {
+        $$(".ape", gE).forEach(eg => eg.style.opacity = "1");
+        $$(".apl", gL).forEach(lg => lg.style.opacity = "1");
+        $$(".apn", gN).forEach(ng => ng.style.opacity = "1");
+      };
+      el.onclick = () => {
+        const n = byId[nid];
+        const inc = ap.edges.filter(e => e.dst === nid).length;
+        const out = ap.edges.filter(e => e.src === nid).length;
+        if (infoEl) infoEl.innerHTML = `Selected: <b>${esc(n.label)}</b> (${esc(n.type)}) · Hop <b>${n.depth}</b> · Peak risk <b>${n.risk}</b> · ${inc} incoming / ${out} outgoing edge(s)`;
+      };
+      el.onmousedown = ev => { drag = { id: nid, off: { x: toSvg(ev).x - pos[nid].x, y: toSvg(ev).y - pos[nid].y } }; el.style.cursor = "grabbing"; ev.preventDefault(); };
+    });
+    svg.onmousemove = ev => {
+      if (!drag) return;
+      const pt = toSvg(ev);
+      pos[drag.id] = { x: Math.max(70, Math.min(W - 70, pt.x - drag.off.x)), y: Math.max(26, Math.min(H - 26, pt.y - drag.off.y)) };
+      const g = $$(".apn", gN).find(x => x.dataset.id === drag.id);
+      if (g) g.setAttribute("transform", `translate(${pos[drag.id].x},${pos[drag.id].y})`);
+      drawEdges();
+    };
+    window.onmouseup = () => { drag = null; };
+  };
+  drawEdges();
+  drawNodes();
 }
 async function showRaw(eid) {
   const r = await api(`/events/${eid}/raw`);
@@ -322,6 +481,10 @@ async function showWindow(eid) {
     table([{ h: "Event", k: "event_id" }, { h: "Time", f: r => fmt(r.event_timestamp) }, { h: "Category", k: "event_category" }, { h: "Risk", k: "risk_score" }, { h: "User", k: "username" }, { h: "Host", k: "hostname" }, { h: "Src", k: "src" }, { h: "Shared", k: "shared_entity" }, { h: "Incident", f: r => r.incident_id ? "#" + r.incident_id : "—" }], rows));
 }
 
+function mlExplain(ex) {
+  if (!Array.isArray(ex) || !ex.length) return `<span class="mut small">—</span>`;
+  return ex.slice(0, 3).map(f => `<span class="pill" title="value=${esc(f.value)}, contribution=${esc(f.contribution)}">${esc(f.feature)} (${f.contribution >= 0 ? "+" : ""}${Number(f.contribution).toFixed(2)})</span>`).join(" ");
+}
 // ----------------------------------- activity & logs (alerts + events)
 let reloadActivity = null;      // refreshes only the table, so live updates keep log searches
 async function events() {
@@ -349,7 +512,7 @@ async function events() {
       { h: "When", f: r => fmtS(r.event_timestamp) }, { h: "Activity", f: r => `<b>${esc(human(r.event_category))}</b>` },
       { h: "Severity", f: r => sev(r.severity) }, { h: "Risk", k: "risk_score" },
       { h: "Who / where", f: r => `${esc(r.username || "—")}<br><span class="mut small">${esc(r.hostname)} · ${esc(r.source_ip || "")}</span>` },
-      { h: "Why flagged", f: r => r.alerted ? `${esc(WHY[r.alert_type] || "Suspicious")}<br><span class="mut small">${esc(r.rule_matched)}</span>` : '<span class="mut">—</span>' },
+      { h: "Why flagged", f: r => r.alerted ? `${esc(WHY[r.alert_type] || "Suspicious")}<br><span class="mut small">${esc(r.rule_matched)}</span>${r.ml_explanation?.length ? "<br>" + mlExplain(r.ml_explanation) : ""}` : '<span class="mut">—</span>' },
       { h: "Tags", f: r => [r.blocked ? '<span class="pill blk">blocked</span>' : "", srcBadge(r.event_source)].join(" ") },
       { h: "Incident", f: r => r.incident_id ? `<a href="#" class="go" data-i="${r.incident_id}">#${r.incident_id}</a>` : '<span class="mut">—</span>' }], rows, true);
     bindRows("#el", rows, r => safe(() => showRaw(r.event_id)));
@@ -366,18 +529,40 @@ async function events() {
 }
 
 // ----------------------------------------------------------------- ask
+let ASK_HISTORY = [];
+function renderAutoChart(chart, rows) {
+  if (!chart || !rows || rows.length < 2) return "";
+  const vals = rows.map(r => Number(r[chart.value_col]) || 0);
+  const max = Math.max(...vals, 1);
+  if (chart.type === "line") {
+    const W = 620, H = 160, P = 28;
+    const pts = rows.map((r, i) => {
+      const x = P + (i / Math.max(1, rows.length - 1)) * (W - 2 * P);
+      const y = H - P - ((Number(r[chart.value_col]) || 0) / max) * (H - 2 * P);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(" ");
+    return `<div style="margin:10px 0"><b>${esc(chart.title)}</b><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;height:auto;border:1px solid #e2e8f0;border-radius:8px;background:#fff"><polyline fill="none" stroke="#2563eb" stroke-width="2.5" points="${pts}"/></svg></div>`;
+  }
+  return `<div style="margin:10px 0"><b>${esc(chart.title)}</b>${bars(rows.slice(0, 15).map(r => ({ k: String(r[chart.label_col] ?? "—"), n: Number(r[chart.value_col]) || 0 })))}</div>`;
+}
 function ask() {
   const el = $("#tab-ask");
-  el.innerHTML = `<div class="card"><h3>Ask the database in plain English</h3><p class="mut">Your question becomes SQL. The SQL is checked by an AST validator (SELECT only, approved tables and functions, row cap) and then runs on a read-only PostgreSQL role.</p>
-    <form id="qf" class="row" novalidate><input id="q" style="flex:1;min-width:240px" maxlength="500" placeholder="e.g. Which users had the most failed logins?"><button class="btn">Ask</button></form><div class="ferr" id="qerr"></div>
-    <div class="row">${["Show open critical incidents", "Which users had the most failed logins?", "Who accessed restricted files after hours?", "Transfers larger than 100 MB", "Alerts by rule", "Analyst workload", "Which IPs ran port scans?", "drop table users"].map(s => `<button class="btn sec sm ex">${s}</button>`).join("")}</div><div id="ans"></div></div>`;
+  el.innerHTML = `<div class="card"><h3>Ask the database in plain English</h3><p class="mut">Your question becomes SQL (checked by an AST validator and run on a read-only PostgreSQL role). Numeric/time results are <b>auto-charted</b>, and you can ask <b>follow-up questions</b> (e.g. "top 5", "only critical").</p>
+    <form id="qf" class="row" novalidate><input id="q" style="flex:1;min-width:240px" maxlength="500" placeholder="e.g. Which users had the most failed logins?"><button class="btn">Ask</button><button type="button" class="btn sec" id="qclr">Clear context</button></form><div class="ferr" id="qerr"></div>
+    <div class="row">${["Show open critical incidents", "Which users had the most failed logins?", "Who accessed restricted files after hours?", "Transfers larger than 100 MB", "Alerts by rule", "Analyst workload", "Which IPs ran port scans?", "drop table users"].map(s => `<button class="btn sec sm ex">${s}</button>`).join("")}</div>
+    <div id="askHist" class="mut small" style="margin-top:6px"></div><div id="ans"></div></div>`;
+  const drawHist = () => { $("#askHist").innerHTML = ASK_HISTORY.length ? `Conversation context: ${ASK_HISTORY.length} turn(s) — latest: <i>${esc(ASK_HISTORY[ASK_HISTORY.length - 1].question)}</i>` : ""; };
+  drawHist();
+  $("#qclr").onclick = () => { ASK_HISTORY = []; drawHist(); $("#ans").innerHTML = ""; toast("Conversation context cleared"); };
   const run = async () => {
     const q = $("#q").value.trim(); $("#qerr").textContent = "";
     if (q.length < 3) return $("#qerr").textContent = "Type a question (at least 3 characters).";
     $("#ans").innerHTML = "<p class=mut>Thinking… typed questions go to the AI model and can take 10–60 s on a laptop; the example buttons are instant.</p>";
-    const r = await api("/query", { body: { question: q } });
+    const r = await api("/query", { body: { question: q, history: ASK_HISTORY.slice(-3) } });
+    if (!r.error && r.sql) { ASK_HISTORY.push({ question: q, sql: r.sql }); drawHist(); }
     $("#ans").innerHTML = `<p>${pill(r.mode)} ${r.validated ? pill("validated · read-only role") : ""}</p>
       ${r.error ? `<p class="err">${esc(r.error)}</p>` : `<p>${esc(r.answer)}</p>`}${r.sql ? `<pre>${esc(r.sql)}</pre>` : ""}
+      ${r.chart ? renderAutoChart(r.chart, r.rows) : ""}
       ${r.rows.length ? table(r.columns.map(c => ({ h: c, f: x => esc(x[c]) })), r.rows) : ""}`;
   };
   $("#qf").onsubmit = e => { e.preventDefault(); safe(run); };
@@ -437,7 +622,7 @@ async function admSelfTest() {
     }).finally(() => { if ($("#st")) $("#st").disabled = false; }); };
 }
 async function admResponse() {
-  const p = await api("/admin/response-policy"), rows = await api("/blocks");
+  const p = await api("/admin/response-policy"), rows = await api("/blocks"), apprs = await api("/approvals");
   $("#adm").innerHTML = `<div class="card"><h3>Automated response policy</h3>
     <form id="pf" class="form" novalidate>
       <label>Contain incidents with risk ≥<input id="p_risk" type="number" min="0" max="100" value="${p.min_risk}"></label>
@@ -446,12 +631,28 @@ async function admResponse() {
       <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="p_tko" ${p.contain_on_takeover ? "checked" : ""}> Contain at once when a brute-force login succeeds</label>
       <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="p_on" ${p.is_active ? "checked" : ""}> Policy active</label>
       <button class="btn">Save</button></form>
-    <p class="mut small">Runs inside PostgreSQL (<code>sp_auto_contain</code>) after each correlation. Analyst and Admin accounts are never disabled automatically; they are flagged for manual review. Later events from a blocked IP or account are still recorded as evidence, but flagged <b>blocked</b> and raise a BLOCKED_ATTEMPT alert.</p></div><br>
+    <p class="mut small">Runs inside PostgreSQL (<code>sp_auto_contain</code>) after each correlation. High-impact manual blocks (privileged accounts or internal IPs/subnets) enter the <b>Four-Eyes approval queue</b> below.</p></div><br>
+    <div class="card"><h3>Four-Eyes containment approvals (${apprs.length})</h3>
+      ${apprs.length ? table([
+        { h: "#", k: "approval_id" },
+        { h: "Incident", f: a => `#${a.incident_id}` },
+        { h: "Target", f: a => `${esc(a.entity_type)}: <b>${esc(a.entity_value)}</b>` },
+        { h: "Requested by", k: "requested_by_name" },
+        { h: "Reason", k: "reason" },
+        { h: "Status", f: a => pill(a.status) },
+        { h: "Action", f: a => a.status !== "pending" ? esc(a.decided_by_name || "") : (a.requested_by === ME.user_id ? `<span class="mut small">needs 2nd person</span>` : `<button class="btn sm appr" data-a="${a.approval_id}" data-d="approved">Approve</button> <button class="btn sec sm appr" data-a="${a.approval_id}" data-d="rejected">Reject</button>`) }
+      ], apprs) : `<p class="mut small">No pending or past Four-Eyes approval requests.</p>`}
+    </div><br>
     <div class="card"><h3>All blocks (${rows.length})</h3>${table([{ h: "#", k: "block_id" }, { h: "Type", k: "entity_type" }, { h: "Entity", f: b => `<b>${esc(b.entity)}</b>` },
       { h: "Incident", f: b => b.incident_id ? "#" + b.incident_id : "" }, { h: "By", f: b => b.actor === "auto-response" ? pill("automatic") : esc(b.blocked_by) },
       { h: "When", f: b => fmt(b.created_at) }, { h: "Attempts since", k: "blocked_attempts" },
       { h: "Status", f: b => b.active ? '<span class="pill blk">Blocked</span>' : `<span class="pill ok-pill">Unblocked</span><br><span class="mut small">by ${esc(b.lifted_by)}: ${esc(b.lift_reason)}</span>` },
       { h: "Action", f: b => b.active ? `<button class="btn sec sm nowrap lift2" data-b="${b.block_id}" data-n="${esc(b.entity)}">Unblock</button>` : '<span class="mut">—</span>' }], rows)}</div>`;
+  $$("#adm .appr").forEach(b => b.onclick = () => safe(async () => {
+    const notes = prompt(`Optional notes for ${b.dataset.d}:`) || "";
+    await api(`/approvals/${b.dataset.a}/decide`, { body: { decision: b.dataset.d, notes } });
+    toast(`Request ${b.dataset.d}`); admResponse();
+  }));
   $("#pf").onsubmit = e => { e.preventDefault(); const r = +$("#p_risk").value;
     if (!(r >= 0 && r <= 100)) return toast("Risk must be 0–100", true);
     safe(async () => { await api("/admin/response-policy", { method: "PATCH", body: { min_risk: r, block_external_ips: $("#p_ip").checked, disable_accounts: $("#p_acc").checked, contain_on_takeover: $("#p_tko").checked, is_active: $("#p_on").checked } }); toast("Policy saved"); admResponse(); }); };
@@ -517,12 +718,29 @@ async function admDevices() {
   $$("#adm .crit").forEach(s => s.onchange = () => safe(async () => { await api(`/admin/devices/${s.dataset.id}`, { method: "PATCH", body: { criticality: +s.value } }); toast("Criticality updated"); }));
 }
 async function admRules() {
-  const rows = await api("/admin/rules");
-  $("#adm").innerHTML = `<div class="card"><h3>Detection rules</h3><p class="mut">Each rule sets the base risk for its event category and the ML anomaly threshold for raising an alert. Changes apply to newly ingested events and are recorded in the change history.</p>
-    ${table([{ h: "Rule", k: "rule_name" }, { h: "Category", k: "event_category" }, { h: "Base risk", f: r => `<input class="rb" data-id="${r.rule_id}" type="number" min="0" max="100" step="1" value="${r.base_risk}" style="width:80px">` },
-    { h: "Min anomaly", f: r => `<input class="ra" data-id="${r.rule_id}" type="number" min="0" max="1" step="0.05" value="${r.min_anomaly}" style="width:80px">` },
-    { h: "Active", f: r => `<input class="ron" data-id="${r.rule_id}" type="checkbox" ${r.is_active ? "checked" : ""}>` }, { h: "Alerts", k: "alerts" }, { h: "Description", k: "description" },
-    { h: "", f: r => `<button class="btn sec sm rs" data-id="${r.rule_id}">Save</button>` }], rows)}</div>`;
+  const rows = await api("/admin/rules"), fb = await api("/admin/feedback/compare");
+  $("#adm").innerHTML = `<div class="card"><h3>Detection rules</h3><p class="mut">Each rule sets the base risk for its event category and the ML anomaly threshold for raising an alert. Use <b>What-If Dry Run</b> to preview impact on the last 7 days in a read-only transaction before saving.</p>
+    ${table([{ h: "Rule", k: "rule_name" }, { h: "Category", k: "event_category" }, { h: "Base risk", f: r => `<input class="rb" data-id="${r.rule_id}" type="number" min="0" max="100" step="1" value="${r.base_risk}" style="width:72px">` },
+    { h: "Min anomaly", f: r => `<input class="ra" data-id="${r.rule_id}" type="number" min="0" max="1" step="0.05" value="${r.min_anomaly}" style="width:72px">` },
+    { h: "Active", f: r => `<input class="ron" data-id="${r.rule_id}" type="checkbox" ${r.is_active ? "checked" : ""}>` }, { h: "Alerts", k: "alerts" },
+    { h: "", f: r => `<button class="btn sec sm rdr" data-id="${r.rule_id}" data-cat="${esc(r.event_category)}">What-If</button> <button class="btn sec sm rs" data-id="${r.rule_id}">Save</button>` }], rows)}
+    <div id="dryOut" style="margin-top:10px"></div></div><br>
+    <div class="card"><h3>Analyst Feedback Loop — Baseline vs. Recalibrated</h3>
+      ${fb.total_labeled ? `<p>Labeled events: <b>${fb.total_labeled}</b> (${fb.true_positives} true positive, ${fb.false_positives} false positive)</p>
+      ${table([{ h: "Model", k: "name" }, { h: "Threshold", k: "threshold" }, { h: "Precision", k: "precision" }, { h: "Recall", k: "recall" }, { h: "F1", k: "f1" }, { h: "TP", k: "tp" }, { h: "FP", k: "fp" }, { h: "FN", k: "fn" }],
+        [{ name: "Baseline", ...fb.baseline }, { name: "Recalibrated (best F1)", ...fb.recalibrated }])}
+      <p class="mut small">Delta: precision <b>${fb.delta_precision >= 0 ? "+" : ""}${fb.delta_precision}</b> · recall <b>${fb.delta_recall >= 0 ? "+" : ""}${fb.delta_recall}</b></p>`
+      : `<p class="mut small">${esc(fb.message || "No feedback labels collected yet.")}</p>`}
+    </div>`;
+  $$("#adm .rdr").forEach(b => b.onclick = () => {
+    const id = b.dataset.id, cat = b.dataset.cat, br = +$(`.rb[data-id="${id}"]`).value, ma = +$(`.ra[data-id="${id}"]`).value;
+    safe(async () => {
+      const d = await api("/admin/rules/dry-run", { body: { event_category: cat, base_risk: br, min_anomaly: ma, days: 7 } });
+      $("#dryOut").innerHTML = `<div class="card" style="background:#f8fafc"><b>What-If Dry Run (${esc(cat)}, last ${d.days} days, READ-ONLY):</b>
+        ${d.total_events} events · Current alerts: <b>${d.current_alerts}</b> → Proposed: <b>${d.proposed_alerts}</b> (${d.delta_alerts >= 0 ? "+" : ""}${d.delta_alerts}) ·
+        Est. false positives: <b>${d.estimated_false_positives}</b> · Est. precision: <b>${(d.estimated_precision * 100).toFixed(1)}%</b></div>`;
+    });
+  });
   $$("#adm .rs").forEach(b => b.onclick = () => {
     const id = b.dataset.id, br = +$(`.rb[data-id="${id}"]`).value, ma = +$(`.ra[data-id="${id}"]`).value;
     if (!(br >= 0 && br <= 100)) return toast("Base risk must be 0–100", true);

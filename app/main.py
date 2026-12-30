@@ -14,7 +14,7 @@ from typing import Literal
 
 import psycopg
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
@@ -141,14 +141,14 @@ def stats(u: dict = Depends(current_user)):
     return j({
         "events": db.one("SELECT COUNT(*) AS n FROM security_events")["n"],
         "alerts": db.one("SELECT COUNT(*) AS n FROM system_alerts")["n"],
-        "incidents": db.one("SELECT COUNT(*) AS n FROM incidents")["n"],
+        "incidents": db.one("SELECT COUNT(*) AS n FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id)")["n"],
         "active_blocks": db.one("SELECT COUNT(*) AS n FROM blocked_entities WHERE active")["n"],
         "blocked_attempts": db.one("SELECT COUNT(*) AS n FROM security_events WHERE blocked")["n"],
-        "open_incidents": db.one("SELECT COUNT(*) AS n FROM incidents WHERE status IN ('New','Investigating','Contained')")["n"],
-        "my_open": db.one("SELECT COUNT(*) AS n FROM incidents WHERE status IN ('Investigating','Contained') "
+        "open_incidents": db.one("SELECT COUNT(*) AS n FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id) AND status IN ('New','Investigating','Contained')")["n"],
+        "my_open": db.one("SELECT COUNT(*) AS n FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id) AND status IN ('Investigating','Contained') "
                           "AND fn_current_analyst(incident_id)=%s", (u["user_id"],))["n"],
-        "by_severity": db.query("SELECT severity_level AS k, COUNT(*) AS n FROM incidents GROUP BY 1"),
-        "by_status": db.query("SELECT status AS k, COUNT(*) AS n FROM incidents GROUP BY 1 ORDER BY 2 DESC"),
+        "by_severity": db.query("SELECT severity_level AS k, COUNT(*) AS n FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id) GROUP BY 1"),
+        "by_status": db.query("SELECT status AS k, COUNT(*) AS n FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id) GROUP BY 1 ORDER BY 2 DESC"),
         "by_category": db.query("SELECT event_category AS k, COUNT(*) AS n FROM security_events GROUP BY 1 ORDER BY 2 DESC"),
         "events_per_day": db.query(
             "SELECT date_trunc('day', event_timestamp)::date AS d, COUNT(*) AS n, "
@@ -174,7 +174,7 @@ def live(u: dict = Depends(current_user)):
                                     LEFT JOIN incident_events ie USING (event_id)
                                    WHERE e.blocked ORDER BY e.event_id DESC LIMIT 50) r) AS blocked_incidents,
                               (SELECT row_to_json(x) FROM (SELECT incident_id, title, severity_level, risk_score
-                                 FROM incidents ORDER BY incident_id DESC LIMIT 1) x) AS latest_incident,
+                                 FROM incidents WHERE EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = incidents.incident_id) ORDER BY incident_id DESC LIMIT 1) x) AS latest_incident,
                               (SELECT row_to_json(b) FROM (SELECT entity_type, entity, incident_id FROM v_blocks
                                  ORDER BY block_id DESC LIMIT 1) b) AS latest_block"""))
 
@@ -193,7 +193,8 @@ def events(category: str | None = None, min_risk: float = Query(0, ge=0, le=100)
     return j(db.query(
         """SELECT v.event_id, event_timestamp, event_category, severity, risk_score, anomaly_score, username, hostname,
                   host(source_ip) AS source_ip, incident_id, alerted, raw_log_ref, event_source, blocked,
-                  al.alert_type, al.rule_matched
+                  al.alert_type, al.rule_matched,
+                  (SELECT e.ml_explanation FROM security_events e WHERE e.event_id = v.event_id) AS ml_explanation
              FROM v_events_enriched v
              LEFT JOIN LATERAL (SELECT alert_type, rule_matched FROM system_alerts a
                                  WHERE a.event_id = v.event_id ORDER BY a.alert_id DESC LIMIT 1) al ON TRUE
@@ -243,6 +244,7 @@ def incidents(status: str | None = None, severity: str | None = None, mine: bool
         """SELECT * FROM v_incident_summary
             WHERE (%s::text IS NULL OR status=%s) AND (%s::text IS NULL OR severity_level=%s)
               AND (NOT %s OR analyst = %s)
+              AND EXISTS (SELECT 1 FROM incident_events ie WHERE ie.incident_id = v_incident_summary.incident_id)
             ORDER BY risk_score DESC, incident_id DESC LIMIT %s""",
         (status, status, severity, severity, mine, u["username"], limit)))
 
@@ -273,11 +275,86 @@ def blocks(active: bool | None = None, u: dict = Depends(current_user)):
                       (active, active)))
 
 
+def _is_high_impact_block(entity_type: str, entity_value: str) -> tuple[bool, str]:
+    """Check if containment requires Four-Eyes (Maker-Checker) approval."""
+    val = entity_value.strip()
+    if entity_type == "user":
+        u = db.one("SELECT role, username FROM users WHERE user_id::text=%s OR username=%s LIMIT 1", (val, val))
+        if u and u["role"] in ("Admin", "Analyst", "Executive"):
+            return True, f"Disabling privileged {u['role']} account '{u['username']}' requires second-analyst approval"
+        return False, ""
+    if entity_type == "ip":
+        if "/" in val:
+            return True, f"Blocking IP subnet '{val}' requires second-analyst approval"
+        try:
+            ip = ipaddress.ip_address(val)
+            if ip.is_private or ip.is_loopback:
+                return True, f"Blocking internal IP '{val}' requires second-analyst approval"
+        except ValueError:
+            pass
+    return False, ""
+
+
+class ApprovalDecision(BaseModel):
+    decision: Literal["approved", "rejected"]
+    notes: str = Field("", max_length=500)
+
+
 @app.post("/api/incidents/{iid}/block")
 def block(iid: int, body: BlockIn, u: dict = Depends(current_user)):
+    val = body.value.strip()
+    reason = body.reason.strip()
+    hi, hi_msg = _is_high_impact_block(body.entity_type, val)
+    if hi:
+        row = _tx(
+            """INSERT INTO containment_approvals (incident_id, entity_type, entity_value, reason, requested_by)
+               VALUES (%s, %s, %s, %s, %s) RETURNING approval_id""",
+            (iid, body.entity_type, val, reason, u["user_id"]), u["user_id"]
+        )
+        return JSONResponse(status_code=202, content={
+            "ok": True, "status": "pending_approval", "approval_id": row["approval_id"], "message": hi_msg
+        })
     row = _tx("SELECT sp_block_entity(%s, %s, %s, %s, %s) AS block_id",
-              (iid, body.entity_type, body.value.strip(), u["user_id"], body.reason.strip()))
-    return {"ok": True, "block_id": row["block_id"]}
+              (iid, body.entity_type, val, u["user_id"], reason))
+    return {"ok": True, "status": "executed", "block_id": row["block_id"]}
+
+
+@app.get("/api/approvals")
+def list_approvals(status: str | None = None, u: dict = Depends(current_user)):
+    return j(db.query(
+        """SELECT a.*, i.title AS incident_title, rq.username AS requested_by_name,
+                  dc.username AS decided_by_name
+             FROM containment_approvals a
+             JOIN incidents i ON i.incident_id = a.incident_id
+             JOIN users rq ON rq.user_id = a.requested_by
+             LEFT JOIN users dc ON dc.user_id = a.decided_by
+            WHERE (%s::text IS NULL OR a.status = %s)
+            ORDER BY a.approval_id DESC LIMIT 100""",
+        (status, status)
+    ))
+
+
+@app.post("/api/approvals/{aid}/decide")
+def decide_approval(aid: int, body: ApprovalDecision, u: dict = Depends(current_user)):
+    a = db.one("SELECT * FROM containment_approvals WHERE approval_id=%s", (aid,))
+    if not a:
+        raise HTTPException(404, "approval request not found")
+    if a["status"] != "pending":
+        raise HTTPException(409, f"approval request already {a['status']}")
+    if a["requested_by"] == u["user_id"]:
+        raise HTTPException(403, "Four-Eyes policy: you cannot approve or reject your own containment request")
+    block_id = None
+    if body.decision == "approved":
+        brow = _tx("SELECT sp_block_entity(%s, %s, %s, %s, %s) AS block_id",
+                   (a["incident_id"], a["entity_type"], a["entity_value"], u["user_id"],
+                    f"[Approved #{aid}] {a['reason']}" + (f" | {body.notes.strip()}" if body.notes.strip() else "")))
+        block_id = brow["block_id"]
+    _tx("""UPDATE containment_approvals
+              SET status=%s, decided_by=%s, decided_at=clock_timestamp(),
+                  decision_notes=%s, executed_block_id=%s
+            WHERE approval_id=%s""",
+        (body.decision, u["user_id"], body.notes.strip(), block_id, aid), u["user_id"])
+    return {"ok": True, "approval_id": aid, "status": body.decision, "block_id": block_id}
 
 
 @app.post("/api/blocks/{bid}/lift")
@@ -376,7 +453,99 @@ def assign(iid: int, body: Assign, u: dict = Depends(current_user)):
 @app.post("/api/incidents/{iid}/status")
 def set_status(iid: int, body: Status, u: dict = Depends(current_user)):
     _tx("SELECT sp_set_incident_status(%s, %s, %s, %s)", (iid, body.status, u["user_id"], body.notes.strip()))
+    if body.status in ("False Positive", "Contained", "Resolved"):
+        label = "false_positive" if body.status == "False Positive" else "true_positive"
+        try:
+            with db.conn() as c, c.cursor() as cur:
+                cur.execute(
+                    """INSERT INTO analyst_feedback (incident_id, event_id, label, analyst_id, notes)
+                       SELECT ie.incident_id, ie.event_id, %s, %s, %s
+                         FROM incident_events ie WHERE ie.incident_id = %s
+                       ON CONFLICT (incident_id, event_id)
+                       DO UPDATE SET label=EXCLUDED.label, analyst_id=EXCLUDED.analyst_id,
+                                     notes=EXCLUDED.notes, created_at=clock_timestamp()""",
+                    (label, u["user_id"], body.notes.strip(), iid)
+                )
+                c.commit()
+        except Exception:
+            pass
     return {"ok": True}
+
+
+@app.get("/api/incidents/{iid}/attack-path")
+def incident_attack_path(iid: int, u: dict = Depends(current_user)):
+    """Return lateral-movement attack-path graph computed by PostgreSQL WITH RECURSIVE."""
+    if not db.one("SELECT 1 FROM incidents WHERE incident_id=%s", (iid,)):
+        raise HTTPException(404, "incident not found")
+    rows = db.query("SELECT * FROM fn_incident_attack_path(%s) ORDER BY depth, risk DESC", (iid,))
+    nodes_map: dict[str, dict] = {}
+    edges: list[dict] = []
+    for r in rows:
+        sid, did = r["src_id"], r["dst_id"]
+        d = int(r["depth"])
+        rk = float(r["risk"] or 0)
+        if sid not in nodes_map:
+            nodes_map[sid] = {"id": sid, "type": r["src_type"], "label": r["src_label"], "depth": max(0, d - 1), "risk": rk}
+        else:
+            nodes_map[sid]["depth"] = min(nodes_map[sid]["depth"], max(0, d - 1))
+            nodes_map[sid]["risk"] = max(nodes_map[sid]["risk"], rk)
+        if did not in nodes_map:
+            nodes_map[did] = {"id": did, "type": r["dst_type"], "label": r["dst_label"], "depth": d, "risk": rk}
+        else:
+            nodes_map[did]["depth"] = min(nodes_map[did]["depth"], d)
+            nodes_map[did]["risk"] = max(nodes_map[did]["risk"], rk)
+        edges.append({"src": sid, "dst": did, "label": r["edge_label"], "depth": d, "risk": rk, "path": r["path"]})
+    return j({
+        "incident_id": iid,
+        "nodes": list(nodes_map.values()),
+        "edges": edges,
+        "max_depth": max((e["depth"] for e in edges), default=0),
+        "sql": f"SELECT * FROM fn_incident_attack_path({iid}) ORDER BY depth, risk DESC;",
+    })
+
+
+@app.get("/api/incidents/{iid}/similar")
+def similar_incidents(iid: int, limit: int = Query(3, ge=1, le=10), u: dict = Depends(current_user)):
+    """Find top-k similar past incidents using category Jaccard overlap + title token similarity + entity overlap."""
+    target = db.one("SELECT incident_id, title, user_id, device_id, severity_level FROM incidents WHERE incident_id=%s", (iid,))
+    if not target:
+        raise HTTPException(404, "incident not found")
+    tcats = {r["event_category"] for r in db.query(
+        """SELECT DISTINCT e.event_category FROM incident_events ie
+           JOIN security_events e USING (event_id) WHERE ie.incident_id=%s""", (iid,))}
+    stop = {"the", "and", "for", "with", "from", "into", "over", "via", "alert", "incident", "detected"}
+    ttok = {w for w in re.findall(r"[a-z0-9]+", target["title"].lower()) if len(w) > 2 and w not in stop}
+    candidates = db.query(
+        """SELECT i.incident_id, i.title, i.severity_level, i.status, i.risk_score, i.user_id, i.device_id, i.created_at,
+                  COALESCE(ARRAY_AGG(DISTINCT e.event_category) FILTER (WHERE e.event_category IS NOT NULL), '{}') AS cats,
+                  (SELECT action_notes FROM investigation_actions a WHERE a.incident_id=i.incident_id
+                    ORDER BY a.performed_at DESC LIMIT 1) AS last_note
+             FROM incidents i
+             LEFT JOIN incident_events ie ON ie.incident_id = i.incident_id
+             LEFT JOIN security_events e ON e.event_id = ie.event_id
+            WHERE i.incident_id <> %s
+            GROUP BY i.incident_id""", (iid,))
+    scored = []
+    for c in candidates:
+        ccats = set(c["cats"] or [])
+        ctok = {w for w in re.findall(r"[a-z0-9]+", c["title"].lower()) if len(w) > 2 and w not in stop}
+        cat_j = len(tcats & ccats) / len(tcats | ccats) if (tcats | ccats) else 0.0
+        tok_j = len(ttok & ctok) / len(ttok | ctok) if (ttok | ctok) else 0.0
+        ent = (0.15 if target["user_id"] and c["user_id"] == target["user_id"] else 0.0) + \
+              (0.15 if target["device_id"] and c["device_id"] == target["device_id"] else 0.0)
+        resolved_bonus = 0.05 if c["status"] in ("Resolved", "Closed", "Contained", "False Positive") else 0.0
+        score = min(1.0, 0.55 * cat_j + 0.30 * tok_j + ent + resolved_bonus)
+        if score >= 0.15:
+            scored.append({
+                "incident_id": c["incident_id"], "title": c["title"], "severity_level": c["severity_level"],
+                "status": c["status"], "risk_score": float(c["risk_score"]),
+                "similarity": round(score * 100, 1),
+                "shared_categories": sorted(tcats & ccats),
+                "resolution_note": c["last_note"] or "",
+                "created_at": c["created_at"],
+            })
+    scored.sort(key=lambda x: -x["similarity"])
+    return j(scored[:limit])
 
 
 @app.post("/api/incidents/{iid}/actions")
@@ -393,13 +562,32 @@ def add_evidence(iid: int, body: Evidence, u: dict = Depends(current_user)):
 
 
 @app.get("/api/incidents/{iid}/report")
-def incident_report(iid: int, format: Literal["json", "md"] = "json", u: dict = Depends(current_user)):
+def incident_report(iid: int, format: Literal["json", "md", "html"] = "json", u: dict = Depends(current_user)):
     r = report.build(iid)
     if not r:
         raise HTTPException(404, "incident not found")
     if format == "md":
         return PlainTextResponse(report.to_markdown(r), media_type="text/markdown",
                                  headers={"Content-Disposition": f'attachment; filename="incident-{iid}.md"'})
+    if format == "html":
+        ev_rows = db.query(
+            """SELECT e.event_id, e.raw_log_ref, e.raw_log_sha256
+                 FROM incident_events ie JOIN security_events e USING (event_id)
+                WHERE ie.incident_id=%s""", (iid,))
+        integ = {"checked": len(ev_rows), "verified": 0, "TAMPERED": 0, "missing": 0, "no-hash": 0}
+        for er in ev_rows:
+            if not er["raw_log_ref"]:
+                integ["no-hash"] += 1
+            else:
+                v = store().verify(er["raw_log_ref"], er["raw_log_sha256"])
+                integ[v] = integ.get(v, 0) + 1
+        apprs = db.query(
+            """SELECT a.*, rq.username AS requested_by_name, dc.username AS decided_by_name
+                 FROM containment_approvals a
+                 JOIN users rq ON rq.user_id=a.requested_by
+                 LEFT JOIN users dc ON dc.user_id=a.decided_by
+                WHERE a.incident_id=%s ORDER BY a.approval_id""", (iid,))
+        return HTMLResponse(report.to_html(r, integrity=integ, approvals=apprs))
     return j(r)
 
 
@@ -415,11 +603,12 @@ def audit(limit: int = Query(200, le=500), u: dict = Depends(current_user)):
 # ------------------------------------------------------------- AI / query
 class Question(BaseModel):
     question: str = Field(min_length=3, max_length=500)
+    history: list[dict] = Field(default_factory=list, max_length=10)
 
 
 @app.post("/api/query")
 def query(body: Question, u: dict = Depends(current_user)):
-    return j(agent.ask(body.question))
+    return j(agent.ask(body.question, history=body.history))
 
 
 @app.get("/api/kb")
@@ -679,6 +868,104 @@ def admin_update_rule(rid: int, body: RulePatch, u: dict = Depends(admin_user)):
     if not row:
         raise HTTPException(404, "rule not found")
     return {"ok": True, "note": "Applies to events ingested from now on"}
+
+
+class RuleDryRun(BaseModel):
+    event_category: str = Field(min_length=2, max_length=30)
+    base_risk: float = Field(ge=0, le=100)
+    min_anomaly: float = Field(0.3, ge=0, le=1)
+    days: int = Field(7, ge=1, le=90)
+
+
+@app.post("/api/admin/rules/dry-run")
+def admin_rule_dry_run(body: RuleDryRun, u: dict = Depends(admin_user)):
+    """Test a proposed detection rule against stored events inside a READ-ONLY transaction."""
+    with db.conn() as c, c.cursor() as cur:
+        cur.execute("SET TRANSACTION READ ONLY")
+        cur.execute("SELECT base_risk, min_anomaly, is_active FROM detection_rules WHERE event_category=%s",
+                    (body.event_category,))
+        curr = cur.fetchone()
+        cur_min = float(curr["min_anomaly"]) if curr else 1.0
+        cur_active = bool(curr["is_active"]) if curr else False
+        cur.execute(
+            """SELECT e.event_id, e.event_timestamp, e.anomaly_score, e.risk_score, e.severity,
+                      us.username, d.hostname, host(e.source_ip) AS source_ip,
+                      EXISTS (SELECT 1 FROM incident_events ie JOIN incidents i USING (incident_id)
+                               WHERE ie.event_id = e.event_id AND i.status = 'False Positive') AS in_fp_incident,
+                      EXISTS (SELECT 1 FROM incident_events ie JOIN incidents i USING (incident_id)
+                               WHERE ie.event_id = e.event_id AND i.status <> 'False Positive') AS in_real_incident
+                 FROM security_events e
+                 LEFT JOIN users us ON us.user_id = e.user_id
+                 JOIN devices d ON d.device_id = e.device_id
+                WHERE e.event_category = %s
+                  AND e.event_timestamp >= (SELECT COALESCE(MAX(event_timestamp), now()) FROM security_events)
+                                           - make_interval(days => %s)
+                ORDER BY e.anomaly_score DESC""",
+            (body.event_category, body.days))
+        rows = cur.fetchall()
+        c.rollback()
+
+    total = len(rows)
+    proposed_hits = [r for r in rows if float(r["anomaly_score"]) >= body.min_anomaly]
+    current_hits = [r for r in rows if cur_active and float(r["anomaly_score"]) >= cur_min]
+    est_fp = [r for r in proposed_hits if r["in_fp_incident"] or (not r["in_real_incident"] and float(r["anomaly_score"]) < 0.65)]
+    return j({
+        "event_category": body.event_category, "days": body.days,
+        "total_events": total,
+        "current_alerts": len(current_hits),
+        "proposed_alerts": len(proposed_hits),
+        "delta_alerts": len(proposed_hits) - len(current_hits),
+        "estimated_false_positives": len(est_fp),
+        "estimated_precision": round((len(proposed_hits) - len(est_fp)) / max(1, len(proposed_hits)), 3) if proposed_hits else 0.0,
+        "sample_events": proposed_hits[:10],
+    })
+
+
+@app.get("/api/admin/feedback")
+def admin_feedback(u: dict = Depends(admin_user)):
+    counts = db.query("SELECT label, COUNT(*) AS n FROM analyst_feedback GROUP BY label")
+    recent = db.query(
+        """SELECT f.feedback_id, f.incident_id, f.event_id, f.label, f.notes, f.created_at,
+                  u.username AS analyst, e.event_category, e.anomaly_score, e.risk_score
+             FROM analyst_feedback f
+             JOIN users u ON u.user_id = f.analyst_id
+             JOIN security_events e ON e.event_id = f.event_id
+            ORDER BY f.created_at DESC LIMIT 50""")
+    return j({"counts": {r["label"]: r["n"] for r in counts}, "recent": recent})
+
+
+@app.get("/api/admin/feedback/compare")
+def admin_feedback_compare(u: dict = Depends(admin_user)):
+    """Compare baseline threshold (0.5) vs recalibrated optimal threshold on analyst-labeled feedback."""
+    rows = db.query(
+        """SELECT f.label, e.anomaly_score::float AS score
+             FROM analyst_feedback f JOIN security_events e USING (event_id)""")
+    if not rows:
+        return j({"total_labeled": 0, "message": "No analyst feedback yet. Mark an incident as False Positive or Resolved to collect labels."})
+
+    def _metrics_at(thr: float):
+        tp = sum(1 for r in rows if r["label"] == "true_positive" and r["score"] >= thr)
+        fp = sum(1 for r in rows if r["label"] == "false_positive" and r["score"] >= thr)
+        fn = sum(1 for r in rows if r["label"] == "true_positive" and r["score"] < thr)
+        prec = tp / max(1, tp + fp)
+        rec = tp / max(1, tp + fn)
+        f1 = 2 * prec * rec / max(1e-9, prec + rec)
+        return {"threshold": round(thr, 2), "tp": tp, "fp": fp, "fn": fn,
+                "precision": round(prec, 3), "recall": round(rec, 3), "f1": round(f1, 3)}
+
+    baseline = _metrics_at(0.5)
+    sweep = [_metrics_at(t / 100) for t in range(25, 91, 5)]
+    best = max(sweep, key=lambda m: (m["f1"], m["precision"]))
+    return j({
+        "total_labeled": len(rows),
+        "true_positives": sum(1 for r in rows if r["label"] == "true_positive"),
+        "false_positives": sum(1 for r in rows if r["label"] == "false_positive"),
+        "baseline": baseline,
+        "recalibrated": best,
+        "delta_precision": round(best["precision"] - baseline["precision"], 3),
+        "delta_recall": round(best["recall"] - baseline["recall"], 3),
+        "sweep": sweep,
+    })
 
 
 @app.get("/api/admin/integrity")
